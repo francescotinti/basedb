@@ -46,8 +46,9 @@ end.
   `BindNull`), never inside the SQL text.
 - **Rows**: `while Statement.Next() do`; columns by position (from 0) or by name.
 - **Transactions**: `BeginTransaction`, `Commit`, `Rollback`; `Close` rolls back one left open.
-- **Errors**: `EDbError` comes from the database, `EDbUsage` from misuse of the classes. On PostgreSQL
-  `PgSqlState(E.Message)` gives the SQL state, on MySQL `MysqlErrorCode(E.Message)` the error number.
+- **Errors**: `EDbError` comes from the database and carries `SqlState` (PostgreSQL) and `NativeCode`
+  (MySQL, MariaDB); `EDbUsage` comes from misuse of the classes; `EDbAddress` is an address that cannot
+  be read (`Problem`, `Detail`); `EDbLibrary` is a client library that is missing or too old.
 - **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept.
 - **Statement timeout**: enforced by the server; on SQLite by the library.
 
@@ -70,6 +71,5 @@ With nothing else set, the tests exercise SQLite. For real servers (the database
 
 ## Known limitations
 
-- The library's error messages are in Italian (for now).
 - Blobs: they are read as text; there is no `BindBlob`.
 - Between `Lock` and `Unlock` of a `TDbLock` nothing must be done that suspends the fiber.

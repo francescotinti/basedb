@@ -15,6 +15,10 @@ interface
 uses
   SysUtils, StrUtils, Generics.Collections, Net.Sockets, basedb.values, basedb.driver;
 
+const
+  { What precedes the five-character SQL state at the end of an error message: «… (SQL state 23505)». }
+  PgStateMarker = ' (SQL state ';
+
 type
   EPostgres = class(Exception);
 
@@ -130,7 +134,7 @@ const
   OidTimestampZone = 1184;
   OidTimeZone = 1266;
   OidNumeric = 1700;
-  StateMarker = ' (stato SQL ';
+  StateMarker = PgStateMarker;
 
 var
   GLoaded: Boolean;
@@ -157,7 +161,7 @@ function Symbol(Handle: Pointer; const Name: string): Pointer;
 begin
   Result := c_dlsym(Handle, Pointer(Name));
   if Result = nil then
-    raise EPostgres.Create('DB: la libreria client di PostgreSQL (' + LibraryName + ') non ha la funzione ' + Name);
+    raise EDbLibrary.CreateFor('PostgreSQL', LibraryName, 'libpq, libpq5', Name);
 end;
 
 procedure PgLoad;
@@ -170,7 +174,7 @@ begin
   Name := LibraryName;
   Handle := c_dlopen(Pointer(Name), LoadNow);
   if Handle = nil then
-    raise EPostgres.Create('DB: la libreria client di PostgreSQL (' + LibraryName + ') non si carica: va installata (libpq, libpq5)');
+    raise EDbLibrary.CreateFor('PostgreSQL', LibraryName, 'libpq, libpq5', '');
   PQconnectdbParams := TPgConnect(Symbol(Handle, 'PQconnectdbParams'));
   PQstatus := TPgHandleToInt(Symbol(Handle, 'PQstatus'));
   PQerrorMessage := TPgHandleToText(Symbol(Handle, 'PQerrorMessage'));
@@ -367,7 +371,7 @@ begin
   c_free(Keywords);
   c_free(Values);
   if FHandle = nil then
-    raise EPostgres.Create('memoria esaurita aprendo la connessione');
+    raise EPostgres.Create('out of memory while opening the connection');
   if PQstatus(FHandle) <> ConnectionOk then
   begin
     Problem := Clean(Trim(FromC(PQerrorMessage(FHandle))));
@@ -398,7 +402,7 @@ var
   Problem: string;
 begin
   if FHandle = nil then
-    raise EPostgres.Create('connessione chiusa');
+    raise EPostgres.Create('connection closed');
   Command := ToC(Sql);
   Reply := PQexec(FHandle, Command);
   c_free(Command);
@@ -432,7 +436,7 @@ begin
   Statement := TPgStatement.Create(Self, 'select lastval()');
   try
     if not Statement.Step() then
-      raise EPostgres.Create('nessun identificativo');
+      raise EPostgres.Create('no generated identifier');
     Result := Statement.ColumnInteger(0);
   finally
     Statement.Finalize();
@@ -489,7 +493,7 @@ var
 begin
   for Position := 0 to Length(Value) - 1 do
     if Value[Position] = 0 then
-      raise EPostgres.Create('un testo per PostgreSQL non può contenere un byte zero');
+      raise EPostgres.Create('a text for PostgreSQL cannot contain a zero byte');
   FValues.SetItem(Index - 1, Value);
   FNulls.SetItem(Index - 1, False);
   FTypes.SetItem(Index - 1, OidText);
@@ -538,7 +542,7 @@ var
 begin
   FExecuted := True;
   if FConnection.FHandle = nil then
-    raise EPostgres.Create('connessione chiusa');
+    raise EPostgres.Create('connection closed');
   Count := FNames.Count;
   Types := c_malloc(UInt64(Count * 4 + 4));
   Values := c_malloc(UInt64(Count * 8 + 8));

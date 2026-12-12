@@ -66,9 +66,9 @@ const
   Wrong: array[0..8] of string = ('postgres://host/base', 'postgres://utente@host', 'postgres://utente@host/',
     'postgres://utente@host:porta/base', 'postgres://utente@host:70000/base', 'postgres://utente@host/base?boh=1',
     'postgres://utente@host/base?tls=verify', 'postgres://utente@host/base?tls=require&ca=/file', 'postgres://@host/base');
-  Reason: array[0..8] of string = ('manca utente@host', 'manca il nome della base', 'manca il nome della base',
-    'porta non valida', 'porta non valida', 'opzione non riconosciuta "boh=1"', 'tls=verify vuole anche ca=/file',
-    'ca= serve solo con tls=verify', 'atteso tipo://utente:parola@host:porta/base');
+  Reason: array[0..8] of string = ('missing user@host', 'missing database name', 'missing database name',
+    'invalid port', 'invalid port', 'unknown option "boh=1"', 'tls=verify also needs ca=/file',
+    'ca= is only used with tls=verify', 'expected kind://user:password@host:port/database');
 var
   Message: string;
   Index: Int;
@@ -83,7 +83,7 @@ begin
         Message := E.Message;
     end;
     AssertTrue(Wrong[Index] + ': ' + Message, Pos(Reason[Index], Message) >= 0);
-    AssertTrue(Message, StartsStr('indirizzo della base negozio: ', Message));
+    AssertTrue(Message, StartsStr('database address negozio: ', Message));
   end;
   { the password does not end up in the message }
   Message := '';
@@ -93,8 +93,19 @@ begin
     on E: Exception do
       Message := E.Message;
   end;
-  AssertTrue(Message, Pos('porta non valida', Message) >= 0);
+  AssertTrue(Message, Pos('invalid port', Message) >= 0);
   AssertTrue(Message, Pos('parola-molto-segreta', Message) < 0);
+  { the kind of problem and the offending option travel with the exception }
+  try
+    DbParseTarget('negozio', 'postgres://utente@host/base?boh=1');
+    Fail('an unknown option must be refused');
+  except
+    on E: EDbAddress do
+    begin
+      AssertTrue(E.Problem = apUnknownOption);
+      AssertEquals('boh=1', E.Detail);
+    end;
+  end;
 end;
 
 procedure TTargetTests.ParamNames;
@@ -128,7 +139,7 @@ begin
   AssertEquals('select 1', PgNumbered('select 1', Names));
   AssertEquals(0, Names.Count);
   AssertEquals('$1', PgNumbered(':solo', Names));
-  AssertEquals('23505', PgSqlState('ERROR: duplicate key value violates unique constraint "t_nome_key" (stato SQL 23505)'));
+  AssertEquals('23505', PgSqlState('ERROR: duplicate key value violates unique constraint "t_nome_key" (SQL state 23505)'));
   AssertEquals('', PgSqlState('database is locked'));
 end;
 
@@ -153,7 +164,7 @@ begin
   Order := TList<Int>.Create();
   AssertEquals('select 1', MysqlMarked('select 1', Names, Order));
   AssertEquals(0, Order.Count);
-  AssertEquals(1062, MysqlErrorCode('Duplicate entry ''a'' for key ''nome'' (errore MySQL 1062)'));
+  AssertEquals(1062, MysqlErrorCode('Duplicate entry ''a'' for key ''nome'' (MySQL error 1062)'));
   AssertEquals(0, MysqlErrorCode('database is locked'));
 end;
 

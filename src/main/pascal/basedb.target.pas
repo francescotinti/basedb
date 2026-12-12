@@ -11,6 +11,19 @@ uses
 type
   TDbKind = (dkSqlite, dkPostgres, dkMysql);
 
+  { What is wrong with an address. }
+  TDbAddressProblem = (apMissingUser, apMissingDatabase, apUnknownOption, apInvalidPath, apVerifyNeedsCa,
+    apCaNeedsVerify, apInvalidPort, apIncomplete);
+
+  { An address DbParseTarget cannot read. The message never carries the password. Detail is the
+    offending option for apUnknownOption, otherwise ''. }
+  EDbAddress = class(Exception)
+  public
+    Problem: TDbAddressProblem;
+    Detail: string;
+    constructor CreateFor(const Name: string; AProblem: TDbAddressProblem; const ADetail: string);
+  end;
+
   { Connection encryption: whatever the client library does by itself; required without
     verifying who responds; required with the server's certificate and name verified. }
   TDbTls = (dtDefault, dtRequire, dtVerify);
@@ -43,6 +56,26 @@ implementation
 
 function c_getenv(Name: Pointer): Pointer; external name 'getenv';
 function c_strlen(Text: Pointer): Int64; external name 'strlen';
+
+constructor EDbAddress.CreateFor(const Name: string; AProblem: TDbAddressProblem; const ADetail: string);
+var
+  Reason: string;
+begin
+  case AProblem of
+    apMissingUser: Reason := 'missing user@host';
+    apMissingDatabase: Reason := 'missing database name after host/';
+    apUnknownOption: Reason := 'unknown option "' + ADetail + '" (allowed: socket=/path, tls=require, tls=verify, ca=/file)';
+    apInvalidPath: Reason := 'invalid path';
+    apVerifyNeedsCa: Reason := 'tls=verify also needs ca=/file with the authority certificate';
+    apCaNeedsVerify: Reason := 'ca= is only used with tls=verify';
+    apInvalidPort: Reason := 'invalid port';
+  else
+    Reason := 'expected kind://user:password@host:port/database';
+  end;
+  inherited Create('database address ' + Name + ': ' + Reason);
+  Problem := AProblem;
+  Detail := ADetail;
+end;
 
 function DbEnvironment(const Name: string): string;
 var
@@ -141,7 +174,7 @@ begin
   { the last @ separates the credentials: a password may contain one, but not if written as %40 }
   Position := LastPosOf(64, Rest);
   if Position < 0 then
-    raise Exception.Create('indirizzo della base ' + Name + ': manca utente@host');
+    raise EDbAddress.CreateFor(Name, apMissingUser, '');
   Auth := Copy(Rest, 0, Position);
   Rest := TextFrom(Rest, Position + 1);
   Position := Pos(':', Auth);
@@ -155,7 +188,7 @@ begin
     Result.User := PercentDecode(Auth);
   Position := Pos('/', Rest);
   if (Position < 0) or (Position = Length(Rest) - 1) then
-    raise Exception.Create('indirizzo della base ' + Name + ': manca il nome della base dopo host/');
+    raise EDbAddress.CreateFor(Name, apMissingDatabase, '');
   HostPort := Copy(Rest, 0, Position);
   Rest := TextFrom(Rest, Position + 1);
   { options after the database name: ?socket=…&tls=…&ca=… }
@@ -191,15 +224,14 @@ begin
       else if (Key = 'ca') and (Value <> '') and (Value[0] = 47) then
         Result.CaFile := Value
       else
-        raise Exception.Create('indirizzo della base ' + Name + ': opzione non riconosciuta "' + Option
-          + '" (ammesse socket=/percorso, tls=require, tls=verify, ca=/file)');
+        raise EDbAddress.CreateFor(Name, apUnknownOption, Option);
     end;
     if (Pos(#10, Result.Socket + Result.CaFile) >= 0) or (Pos(#13, Result.Socket + Result.CaFile) >= 0) then
-      raise Exception.Create('indirizzo della base ' + Name + ': percorso non valido');
+      raise EDbAddress.CreateFor(Name, apInvalidPath, '');
     if (Result.Tls = dtVerify) and (Result.CaFile = '') then
-      raise Exception.Create('indirizzo della base ' + Name + ': tls=verify vuole anche ca=/file con il certificato dell''autorità');
+      raise EDbAddress.CreateFor(Name, apVerifyNeedsCa, '');
     if (Result.CaFile <> '') and (Result.Tls <> dtVerify) then
-      raise Exception.Create('indirizzo della base ' + Name + ': ca= serve solo con tls=verify');
+      raise EDbAddress.CreateFor(Name, apCaNeedsVerify, '');
   end;
   Result.Database := PercentDecode(Rest);
   Position := Pos(':', HostPort);
@@ -217,12 +249,12 @@ begin
         else
           Number := -1;
     if (Number < 1) or (Number > 65535) then
-      raise Exception.Create('indirizzo della base ' + Name + ': porta non valida');
+      raise EDbAddress.CreateFor(Name, apInvalidPort, '');
     Result.Port := Number;
   end
   else
     Result.Host := HostPort;
   if (Result.User = '') or (Result.Host = '') or (Result.Database = '') then
-    raise Exception.Create('indirizzo della base ' + Name + ': atteso tipo://utente:parola@host:porta/base');
+    raise EDbAddress.CreateFor(Name, apIncomplete, '');
 end;
 end.

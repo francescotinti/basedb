@@ -50,7 +50,8 @@ end;
 
 procedure TServersTests.Common(const Variable, CreateTable: string);
 var
-  Address, Message: string;
+  Address, Message, State: string;
+  Code: Int;
   Connection, Second: TDbConnection;
   Statement, Writing: TDbStatement;
   Pool: TDbPool;
@@ -138,18 +139,30 @@ begin
   AssertEquals(Variable, 2, CountRows(Connection));
   { a duplicate key: the error is recognised, and the connection it failed on is not kept }
   Message := '';
+  State := '';
+  Code := 0;
   try
     Statement := Connection.Prepare('insert into basedb_prova (nome) values (:nome)');
     Statement.BindText('nome', Hostile);
     Statement.Execute();
   except
     on E: EDbError do
+    begin
       Message := E.Message;
+      State := E.SqlState;
+      Code := E.NativeCode;
+    end;
   end;
   if Connection.Kind = dkPostgres then
-    AssertEquals(Variable + ': ' + Message, '23505', PgSqlState(Message))
+  begin
+    AssertEquals(Variable + ': ' + Message, '23505', PgSqlState(Message));
+    AssertEquals(Variable, '23505', State);
+  end
   else
+  begin
     AssertEquals(Variable + ': ' + Message, 1062, MysqlErrorCode(Message));
+    AssertEquals(Variable, 1062, Code);
+  end;
   AssertTrue(Variable, Connection.Failed);
   Pool.Give(Connection);
   AssertEquals(Variable, 0, Pool.IdleCount());

@@ -29,7 +29,14 @@ const
   DbDefaultIdleProbeMs = 3000;
 
 type
-  EDbError = class(Exception);
+  { An error coming from the database. SqlState is the five-character SQL state when PostgreSQL
+    gave one ('' otherwise); NativeCode is the MySQL or MariaDB error number (0 otherwise). }
+  EDbError = class(Exception)
+  public
+    SqlState: string;
+    NativeCode: Int;
+    constructor CreateFrom(const AMessage: string);
+  end;
   EDbUsage = class(Exception);
 
   TDbPool = class;
@@ -161,6 +168,13 @@ function DbParamNames(const Sql: string): TList<String>;
 
 implementation
 
+constructor EDbError.CreateFrom(const AMessage: string);
+begin
+  inherited Create(AMessage);
+  SqlState := PgSqlState(AMessage);
+  NativeCode := MysqlErrorCode(AMessage);
+end;
+
 function NowMs(): Int64;
 begin
   Result := InstantNow().ToUnixMillis();
@@ -259,7 +273,7 @@ begin
     end;
   except
     on E: Exception do
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
   end;
   if FKind = dkMysql then
   begin
@@ -311,7 +325,7 @@ begin
     begin
       FLink.Close();
       FClosed := True;
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
     end;
   end;
 end;
@@ -319,7 +333,7 @@ end;
 procedure TDbConnection.NeedOpen;
 begin
   if FClosed then
-    raise EDbUsage.Create('la connessione ' + FName + ' è chiusa');
+    raise EDbUsage.Create('connection ' + FName + ' is closed');
 end;
 
 { A statement failed: the connection is not pooled. If it had just been taken from the
@@ -355,7 +369,7 @@ begin
     on E: Exception do
     begin
       MarkFailed();
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
     end;
   end;
 end;
@@ -373,7 +387,7 @@ begin
     Result := FLink.LastRowId();
   except
     on E: Exception do
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
   end;
 end;
 
@@ -381,7 +395,7 @@ procedure TDbConnection.BeginTransaction;
 begin
   NeedOpen();
   if FInTransaction then
-    raise EDbUsage.Create('transazione già aperta su ' + FName);
+    raise EDbUsage.Create('a transaction is already open on ' + FName);
   Exec('BEGIN');
   FInTransaction := True;
 end;
@@ -390,7 +404,7 @@ procedure TDbConnection.Commit;
 begin
   NeedOpen();
   if not FInTransaction then
-    raise EDbUsage.Create('nessuna transazione aperta su ' + FName);
+    raise EDbUsage.Create('no transaction is open on ' + FName);
   FInTransaction := False;
   Exec('COMMIT');
 end;
@@ -399,7 +413,7 @@ procedure TDbConnection.Rollback;
 begin
   NeedOpen();
   if not FInTransaction then
-    raise EDbUsage.Create('nessuna transazione aperta su ' + FName);
+    raise EDbUsage.Create('no transaction is open on ' + FName);
   FInTransaction := False;
   Exec('ROLLBACK');
 end;
@@ -438,12 +452,12 @@ begin
   FHasRow := False;
   FAtEnd := False;
   if Trim(Sql) = '' then
-    raise EDbUsage.Create('istruzione vuota');
+    raise EDbUsage.Create('empty statement');
   try
     FStatement := Connection.FLink.Prepare(Sql);
   except
     on E: Exception do
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
   end;
 end;
 
@@ -466,21 +480,21 @@ end;
 procedure TDbStatement.NeedOpen;
 begin
   if FStatement = nil then
-    raise EDbUsage.Create('l''istruzione è chiusa');
+    raise EDbUsage.Create('the statement is closed');
 end;
 
 procedure TDbStatement.NeedStarted;
 begin
   NeedOpen();
   if not FStarted then
-    raise EDbUsage.Create('le colonne si leggono dopo la prima Next');
+    raise EDbUsage.Create('columns can be read after the first Next');
 end;
 
 procedure TDbStatement.NeedRow;
 begin
   NeedStarted();
   if not FHasRow then
-    raise EDbUsage.Create('nessuna riga da leggere');
+    raise EDbUsage.Create('no row to read');
 end;
 
 function TDbStatement.HasParam(const ParamName: string): Boolean;
@@ -493,10 +507,10 @@ function TDbStatement.IndexOf(const ParamName: string): Int;
 begin
   NeedOpen();
   if FStarted then
-    raise EDbUsage.Create('l''istruzione è già stata eseguita');
+    raise EDbUsage.Create('the statement has already been executed');
   Result := FStatement.ParamIndex(ParamName);
   if Result <= 0 then
-    raise EDbUsage.Create('l''istruzione non ha un parametro :' + ParamName);
+    raise EDbUsage.Create('the statement has no parameter :' + ParamName);
 end;
 
 procedure TDbStatement.BindText(const ParamName, Value: string);
@@ -535,7 +549,7 @@ begin
     begin
       FConnection.MarkFailed();
       Close();
-      raise EDbError.Create(E.Message);
+      raise EDbError.CreateFrom(E.Message);
     end;
   end;
   FStarted := True;
@@ -547,7 +561,7 @@ function TDbStatement.Execute: Int;
 begin
   NeedOpen();
   if FStarted then
-    raise EDbUsage.Create('l''istruzione è già stata eseguita');
+    raise EDbUsage.Create('the statement has already been executed');
   Step();
   Result := FConnection.FLink.Changes();
   Close();
@@ -635,7 +649,7 @@ function NamedColumn(Statement: TDbStatement; const ColumnName: string): Int;
 begin
   Result := Statement.ColumnIndex(ColumnName);
   if Result < 0 then
-    raise EDbUsage.Create('il risultato non ha una colonna «' + ColumnName + '»');
+    raise EDbUsage.Create('the result has no column "' + ColumnName + '"');
 end;
 
 function TDbStatement.IsNullOf(const ColumnName: string): Boolean;

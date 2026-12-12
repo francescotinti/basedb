@@ -151,12 +151,12 @@ begin
   FDeadlineMs := 0;
   FWatching := False;
   if FileName = '' then
-    raise ESqlite.Create('nome del file vuoto');
+    raise ESqlite.Create('empty file name');
   Code := sqlite3_open_v2(Pointer(FileName), FHandle, SqliteOpenReadWrite or SqliteOpenCreate, nil);
   if Code <> SqliteOk then
   begin
     { even when it fails SQLite may return a connection, to read the message from and to close }
-    Problem := 'non si apre';
+    Problem := 'cannot be opened';
     if FHandle <> nil then
     begin
       Problem := FromC(sqlite3_errmsg(FHandle));
@@ -184,14 +184,14 @@ end;
 function TSqliteConnection.ErrorText: string;
 begin
   if FHandle = nil then
-    Exit('connessione chiusa');
+    Exit('connection closed');
   Result := FromC(sqlite3_errmsg(FHandle));
 end;
 
 procedure TSqliteConnection.Exec(const Sql: string);
 begin
   if FHandle = nil then
-    raise ESqlite.Create('connessione chiusa');
+    raise ESqlite.Create('connection closed');
   if Sql = '' then
     Exit;
   if sqlite3_exec(FHandle, Pointer(Sql), nil, nil, nil) <> SqliteOk then
@@ -237,12 +237,12 @@ begin
   FConnection := Connection;
   FHandle := nil;
   if Connection.Handle = nil then
-    raise ESqlite.Create('connessione chiusa');
+    raise ESqlite.Create('connection closed');
   if Sql = '' then
-    raise ESqlite.Create('istruzione vuota');
+    raise ESqlite.Create('empty statement');
   Check(sqlite3_prepare_v2(Connection.Handle, Pointer(Sql), Int32(Length(Sql)), FHandle, nil));
   if FHandle = nil then
-    raise ESqlite.Create('istruzione vuota');
+    raise ESqlite.Create('empty statement');
 end;
 
 destructor TSqliteStatement.Destroy;

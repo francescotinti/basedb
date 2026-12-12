@@ -171,7 +171,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('il risultato non ha una colonna «altro»', Message);
+  AssertEquals('the result has no column "altro"', Message);
 end;
 
 procedure TConnectionTests.ParametersByName;
@@ -200,7 +200,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('l''istruzione non ha un parametro :altro', Message);
+  AssertEquals('the statement has no parameter :altro', Message);
 end;
 
 procedure TConnectionTests.ExecuteAndLastId;
@@ -271,7 +271,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('istruzione vuota', Message);
+  AssertEquals('empty statement', Message);
   Statement := FConnection.Prepare('select nome from t where id = :id');
   Message := '';
   try
@@ -280,7 +280,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('le colonne si leggono dopo la prima Next', Message);
+  AssertEquals('columns can be read after the first Next', Message);
   Statement.BindInteger('id', 100);
   AssertTrue(not Statement.Next());
   Message := '';
@@ -290,7 +290,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('nessuna riga da leggere', Message);
+  AssertEquals('no row to read', Message);
   Statement := FConnection.Prepare('select nome from t where id = :id');
   Statement.BindInteger('id', 1);
   AssertTrue(Statement.Next());
@@ -301,7 +301,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('l''istruzione è già stata eseguita', Message);
+  AssertEquals('the statement has already been executed', Message);
   Other := Open(0);
   Other.Close();
   Other.Close();
@@ -312,7 +312,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('la connessione prova è chiusa', Message);
+  AssertEquals('connection prova is closed', Message);
 end;
 
 procedure TConnectionTests.Transactions;
@@ -338,7 +338,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('nessuna transazione aperta su prova', Message);
+  AssertEquals('no transaction is open on prova', Message);
   Message := '';
   try
     FConnection.Rollback();
@@ -346,7 +346,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('nessuna transazione aperta su prova', Message);
+  AssertEquals('no transaction is open on prova', Message);
   FConnection.BeginTransaction();
   Message := '';
   try
@@ -355,7 +355,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('transazione già aperta su prova', Message);
+  AssertEquals('a transaction is already open on prova', Message);
   FConnection.Rollback();
 end;
 

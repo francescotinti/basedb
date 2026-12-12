@@ -19,6 +19,14 @@ const
   DriverNull = 5;
 
 type
+  { A client library (libpq, libmariadb) that cannot be used: it does not load, or it lacks a
+    function. MissingFunction is '' when the library itself does not load. }
+  EDbLibrary = class(Exception)
+  public
+    Product, LibraryName, Packages, MissingFunction: string;
+    constructor CreateFor(const AProduct, ALibraryName, APackages, AMissingFunction: string);
+  end;
+
   TDbDriverStatement = class
   public
     procedure Finalize; virtual; abstract;
@@ -59,6 +67,19 @@ type
   end;
 
 implementation
+
+constructor EDbLibrary.CreateFor(const AProduct, ALibraryName, APackages, AMissingFunction: string);
+begin
+  if AMissingFunction = '' then
+    inherited Create('the ' + AProduct + ' client library (' + ALibraryName + ') cannot be loaded: install it ('
+      + APackages + ')')
+  else
+    inherited Create('the ' + AProduct + ' client library (' + ALibraryName + ') has no function ' + AMissingFunction);
+  Product := AProduct;
+  LibraryName := ALibraryName;
+  Packages := APackages;
+  MissingFunction := AMissingFunction;
+end;
 
 function TDbDriverStatement.ColumnMomentShift(Column: Int): Float64;
 begin

@@ -20,6 +20,10 @@ interface
 uses
   SysUtils, StrUtils, Generics.Collections, Net.Sockets, basedb.values, basedb.driver;
 
+const
+  { What precedes the MySQL error number at the end of an error message: «… (MySQL error 1062)». }
+  MysqlCodeMarker = ' (MySQL error ';
+
 type
   EMysql = class(Exception);
 
@@ -170,7 +174,7 @@ const
   ConnectTimeoutSeconds = 5;
   { a value converted to text by the library (number, date) always fits in here }
   MinimumBuffer = 64;
-  CodeMarker = ' (errore MySQL ';
+  CodeMarker = MysqlCodeMarker;
   KindNull = 0;
   KindText = 1;
   KindInteger = 2;
@@ -209,7 +213,7 @@ function Symbol(Handle: Pointer; const Name: string): Pointer;
 begin
   Result := c_dlsym(Handle, Pointer(Name));
   if Result = nil then
-    raise EMysql.Create('DB: la libreria client di MariaDB (' + LibraryName + ') non ha la funzione ' + Name);
+    raise EDbLibrary.CreateFor('MariaDB', LibraryName, 'mariadb-connector-c, libmariadb3', Name);
 end;
 
 procedure MysqlLoad;
@@ -222,7 +226,7 @@ begin
   Name := LibraryName;
   Handle := c_dlopen(Pointer(Name), LoadNow);
   if Handle = nil then
-    raise EMysql.Create('DB: la libreria client di MariaDB (' + LibraryName + ') non si carica: va installata (mariadb-connector-c, libmariadb3)');
+    raise EDbLibrary.CreateFor('MariaDB', LibraryName, 'mariadb-connector-c, libmariadb3', '');
   mysql_init := TMyInit(Symbol(Handle, 'mysql_init'));
   mysql_options := TMyOptions(Symbol(Handle, 'mysql_options'));
   mysql_real_connect := TMyConnect(Symbol(Handle, 'mysql_real_connect'));
@@ -449,7 +453,7 @@ begin
   MysqlLoad();
   FHandle := mysql_init(nil);
   if FHandle = nil then
-    raise EMysql.Create('memoria esaurita aprendo la connessione');
+    raise EMysql.Create('out of memory while opening the connection');
   CharsetText := ToC('utf8mb4');
   mysql_options(FHandle, OptionCharsetName, CharsetText);
   c_free(CharsetText);
@@ -526,7 +530,7 @@ var
   Code: Int32;
 begin
   if FHandle = nil then
-    raise EMysql.Create('connessione chiusa');
+    raise EMysql.Create('connection closed');
   Command := ToC(Sql);
   Code := mysql_real_query(FHandle, Command, UInt64(Length(Sql)));
   c_free(Command);
@@ -554,7 +558,7 @@ begin
   Statement := TMyStatement.Create(Self, 'select last_insert_id()');
   try
     if not Statement.Step() then
-      raise EMysql.Create('nessun identificativo');
+      raise EMysql.Create('no generated identifier');
     Result := Statement.ColumnInteger(0);
   finally
     Statement.Finalize();
@@ -685,7 +689,7 @@ var
 begin
   FExecuted := True;
   if FConnection.FHandle = nil then
-    raise EMysql.Create('connessione chiusa');
+    raise EMysql.Create('connection closed');
   FHandle := mysql_stmt_init(FConnection.FHandle);
   if FHandle = nil then
     raise EMysql.Create(FConnection.Problem());
@@ -898,7 +902,7 @@ begin
     if Code = 1 then
       Failure := Problem()
     else
-      Failure := 'un valore non sta nello spazio preparato (codice ' + IntToStr(Code) + ')';
+      Failure := 'a value does not fit the prepared buffer (code ' + IntToStr(Code) + ')';
     Finalize();
     raise EMysql.Create(Failure);
   end;
