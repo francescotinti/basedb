@@ -54,7 +54,7 @@ begin
   AssertTrue(DbParseFloat('0.30000000000000004', Number));
   AssertTrue(Number = 0.1 + 0.2);
   AssertTrue(not DbParseFloat('', Number));
-  AssertTrue(not DbParseFloat('uno', Number));
+  AssertTrue(not DbParseFloat('one', Number));
   AssertTrue(not DbParseFloat('1,5', Number));
 end;
 
@@ -72,7 +72,7 @@ begin
   AssertEquals('45351.5', DbFloatText(Moment));
   AssertTrue(DbParseIsoMoment('06:00:00', Moment));
   AssertEquals('0.25', DbFloatText(Moment));
-  AssertTrue(not DbParseIsoMoment('ieri', Moment));
+  AssertTrue(not DbParseIsoMoment('yesterday', Moment));
   AssertTrue(not DbParseIsoMoment('2026-13-01', Moment));
   AssertTrue(not DbParseIsoMoment('2026-12-09 25:00', Moment));
 end;

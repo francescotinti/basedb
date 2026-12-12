@@ -28,13 +28,13 @@ var
   Connection: TDbConnection;
   Statement: TDbStatement;
 begin
-  Target := DbParseTarget('negozio', 'postgres://ada:parola@127.0.0.1:5432/negozio');
+  Target := DbParseTarget('shop', 'postgres://ada:password@127.0.0.1:5432/shop');
   DbLoadDriver(Target.Kind);   { at startup, with a single thread }
-  Connection := TDbConnection.Create('negozio', Target, DbDefaultStatementTimeoutMs, DbDefaultBusyTimeoutMs);
-  Statement := Connection.Prepare('select id, nome from prodotti where prezzo < :tetto');
-  Statement.BindFloat('tetto', 20.0);
+  Connection := TDbConnection.Create('shop', Target, DbDefaultStatementTimeoutMs, DbDefaultBusyTimeoutMs);
+  Statement := Connection.Prepare('select id, name from products where price < :ceiling');
+  Statement.BindFloat('ceiling', 20.0);
   while Statement.Next() do
-    WriteLn(Statement.IntegerOf('id'), ' ', Statement.TextOf('nome'));
+    WriteLn(Statement.IntegerOf('id'), ' ', Statement.TextOf('name'));
   Connection.Close();
 end.
 ```
@@ -63,7 +63,7 @@ end.
     PASBUILD=… BLAISE=… ./build.sh install                                   # in ~/.pasbuild/repository
 
 With nothing else set, the tests exercise SQLite. For real servers (the database is dirtied with the
-`basedb_prova` table):
+`basedb_test` table):
 
     export BASEDB_TEST_PG=postgres://user:password@127.0.0.1:5432/test
     export BASEDB_TEST_MYSQL=mysql://user:password@127.0.0.1:3306/test       # MariaDB

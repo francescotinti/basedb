@@ -38,7 +38,7 @@ implementation
 
 function TConnectionTests.Open(TimeoutMs: Int): TDbConnection;
 begin
-  Result := TDbConnection.Create('prova', DbParseTarget('prova', FFolder + '/prova.sqlite'), TimeoutMs,
+  Result := TDbConnection.Create('test', DbParseTarget('test', FFolder + '/test.sqlite'), TimeoutMs,
     DbDefaultBusyTimeoutMs);
 end;
 
@@ -46,8 +46,8 @@ procedure TConnectionTests.SetUp;
 begin
   FFolder := ExcludeTrailingPathDelimiter(GetTempDir()) + '/basedb-' + IntToStr(GetProcessID());
   ForceDirectories(FFolder);
-  if GetFileKind(FFolder + '/prova.sqlite', True) = fkFile then
-    DeleteFile(FFolder + '/prova.sqlite');
+  if GetFileKind(FFolder + '/test.sqlite', True) = fkFile then
+    DeleteFile(FFolder + '/test.sqlite');
   FConnection := Open(DbDefaultStatementTimeoutMs);
 end;
 
@@ -61,23 +61,23 @@ procedure TConnectionTests.Fill;
 var
   Statement: TDbStatement;
 begin
-  FConnection.Exec('create table t (id integer primary key, testo text, intero integer, reale real, '
-    + 'booleano boolean, quando datetime, giorno date, senza, grande bigint, nome text unique)');
-  Statement := FConnection.Prepare('insert into t (testo, intero, reale, booleano, quando, giorno, senza, grande, nome) '
-    + 'values (:testo, :intero, :reale, :booleano, :quando, :giorno, :senza, :grande, :nome)');
-  Statement.BindText('testo', 'Zoë <b> '' ; --');
-  Statement.BindInteger('intero', 42);
-  Statement.BindFloat('reale', 2.5);
-  Statement.BindBoolean('booleano', True);
-  Statement.BindText('quando', '2026-12-09 08:30:00');
-  Statement.BindText('giorno', '2026-12-09');
-  Statement.BindText('senza', 'libero');
-  Statement.BindInteger('grande', 5000000000);
-  Statement.BindText('nome', 'primo');
+  FConnection.Exec('create table t (id integer primary key, note text, amount integer, ratio real, '
+    + 'flag boolean, moment datetime, day date, untyped, big bigint, name text unique)');
+  Statement := FConnection.Prepare('insert into t (note, amount, ratio, flag, moment, day, untyped, big, name) '
+    + 'values (:note, :amount, :ratio, :flag, :moment, :day, :untyped, :big, :name)');
+  Statement.BindText('note', 'Zoë <b> '' ; --');
+  Statement.BindInteger('amount', 42);
+  Statement.BindFloat('ratio', 2.5);
+  Statement.BindBoolean('flag', True);
+  Statement.BindText('moment', '2026-12-09 08:30:00');
+  Statement.BindText('day', '2026-12-09');
+  Statement.BindText('untyped', 'free');
+  Statement.BindInteger('big', 5000000000);
+  Statement.BindText('name', 'first');
   AssertEquals(1, Statement.Execute());
-  Statement := FConnection.Prepare('insert into t (testo, nome) values (:testo, :nome)');
-  Statement.BindNull('testo');
-  Statement.BindText('nome', 'secondo');
+  Statement := FConnection.Prepare('insert into t (note, name) values (:note, :name)');
+  Statement.BindNull('note');
+  Statement.BindText('name', 'second');
   AssertEquals(1, Statement.Execute());
 end;
 
@@ -85,9 +85,9 @@ function TConnectionTests.CountRows(Connection: TDbConnection; const Table: stri
 var
   Statement: TDbStatement;
 begin
-  Statement := Connection.Prepare('select count(*) as quante from ' + Table);
+  Statement := Connection.Prepare('select count(*) as total from ' + Table);
   AssertTrue(Statement.Next());
-  Result := Int(Statement.IntegerOf('quante'));
+  Result := Int(Statement.IntegerOf('total'));
   Statement.Close();
 end;
 
@@ -101,21 +101,21 @@ begin
   Statement.BindInteger('id', 1);
   AssertTrue(Statement.Next());
   AssertEquals(10, Statement.ColumnCount());
-  AssertEquals('Zoë <b> '' ; --', Statement.TextOf('testo'));
-  AssertTrue(Statement.IntegerOf('intero') = 42);
-  AssertEquals('INTEGER', UpperCase(Statement.ColumnDeclaredType(Statement.ColumnIndex('intero'))));
-  AssertEquals(DriverInteger, Statement.ColumnType(Statement.ColumnIndex('intero')));
-  AssertTrue(Statement.FloatOf('reale') = 2.5);
-  AssertEquals(DriverFloat, Statement.ColumnType(Statement.ColumnIndex('reale')));
-  AssertTrue(Statement.IntegerOf('booleano') = 1);
-  AssertTrue('un intero grande resta a 64 bit', Statement.IntegerOf('grande') = 5000000000);
-  AssertEquals('libero', Statement.TextOf('senza'));
-  AssertEquals('', Statement.ColumnDeclaredType(Statement.ColumnIndex('senza')));
-  AssertTrue(Statement.AsMoment(Statement.ColumnIndex('quando'), Moment));
+  AssertEquals('Zoë <b> '' ; --', Statement.TextOf('note'));
+  AssertTrue(Statement.IntegerOf('amount') = 42);
+  AssertEquals('INTEGER', UpperCase(Statement.ColumnDeclaredType(Statement.ColumnIndex('amount'))));
+  AssertEquals(DriverInteger, Statement.ColumnType(Statement.ColumnIndex('amount')));
+  AssertTrue(Statement.FloatOf('ratio') = 2.5);
+  AssertEquals(DriverFloat, Statement.ColumnType(Statement.ColumnIndex('ratio')));
+  AssertTrue(Statement.IntegerOf('flag') = 1);
+  AssertTrue('a big integer stays 64 bit', Statement.IntegerOf('big') = 5000000000);
+  AssertEquals('free', Statement.TextOf('untyped'));
+  AssertEquals('', Statement.ColumnDeclaredType(Statement.ColumnIndex('untyped')));
+  AssertTrue(Statement.AsMoment(Statement.ColumnIndex('moment'), Moment));
   AssertEquals('46365.3541666667', DbFloatText(Moment));
-  AssertTrue(Statement.AsMoment(Statement.ColumnIndex('giorno'), Moment));
+  AssertTrue(Statement.AsMoment(Statement.ColumnIndex('day'), Moment));
   AssertEquals('46365', DbFloatText(Moment));
-  AssertTrue('un testo non è un momento', not Statement.AsMoment(Statement.ColumnIndex('senza'), Moment));
+  AssertTrue('a text is not a moment', not Statement.AsMoment(Statement.ColumnIndex('untyped'), Moment));
   AssertTrue(not Statement.Next());
 end;
 
@@ -124,11 +124,11 @@ var
   Statement: TDbStatement;
 begin
   Fill();
-  Statement := FConnection.Prepare('select testo, intero, nome from t where id = 2');
+  Statement := FConnection.Prepare('select note, amount, name from t where id = 2');
   AssertTrue(Statement.Next());
-  AssertTrue(Statement.IsNullOf('testo'));
+  AssertTrue(Statement.IsNullOf('note'));
   AssertTrue(Statement.IsNull(1));
-  AssertTrue(not Statement.IsNullOf('nome'));
+  AssertTrue(not Statement.IsNullOf('name'));
   AssertEquals(DriverNull, Statement.ColumnType(0));
   AssertEquals('', Statement.AsText(0));
   AssertTrue(Statement.AsInteger(1) = 0);
@@ -140,17 +140,17 @@ var
   Seen: string;
 begin
   Fill();
-  Statement := FConnection.Prepare('select nome from t order by id');
+  Statement := FConnection.Prepare('select name from t order by id');
   Seen := '';
   while Statement.Next() do
     Seen := Seen + Statement.AsText(0) + ';';
-  AssertEquals('primo;secondo;', Seen);
-  AssertTrue('finite le righe, Next resta falso', not Statement.Next());
+  AssertEquals('first;second;', Seen);
+  AssertTrue('once the rows are over, Next stays false', not Statement.Next());
   { with no rows the columns are known all the same }
-  Statement := FConnection.Prepare('select id, nome from t where id > 100');
+  Statement := FConnection.Prepare('select id, name from t where id > 100');
   AssertTrue(not Statement.Next());
   AssertEquals(2, Statement.ColumnCount());
-  AssertEquals('nome', Statement.ColumnName(1));
+  AssertEquals('name', Statement.ColumnName(1));
 end;
 
 procedure TConnectionTests.ColumnsByName;
@@ -159,19 +159,19 @@ var
   Message: string;
 begin
   Fill();
-  Statement := FConnection.Prepare('select id as Numero, nome from t order by id');
+  Statement := FConnection.Prepare('select id as Number, name from t order by id');
   AssertTrue(Statement.Next());
-  AssertEquals(0, Statement.ColumnIndex('NUMERO'));
-  AssertEquals(1, Statement.ColumnIndex('Nome'));
-  AssertEquals(-1, Statement.ColumnIndex('altro'));
+  AssertEquals(0, Statement.ColumnIndex('NUMBER'));
+  AssertEquals(1, Statement.ColumnIndex('Name'));
+  AssertEquals(-1, Statement.ColumnIndex('other'));
   Message := '';
   try
-    Statement.TextOf('altro');
+    Statement.TextOf('other');
   except
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('the result has no column "altro"', Message);
+  AssertEquals('the result has no column "other"', Message);
 end;
 
 procedure TConnectionTests.ParametersByName;
@@ -181,26 +181,26 @@ var
 begin
   Fill();
   { the same name twice, case-insensitive }
-  Statement := FConnection.Prepare('select count(*) from t where nome = :Nome or testo = :nome');
-  AssertTrue(Statement.HasParam('NOME'));
-  AssertTrue(not Statement.HasParam('altro'));
-  Statement.BindText('nome', 'primo');
+  Statement := FConnection.Prepare('select count(*) from t where name = :Name or note = :name');
+  AssertTrue(Statement.HasParam('NAME'));
+  AssertTrue(not Statement.HasParam('other'));
+  Statement.BindText('name', 'first');
   AssertTrue(Statement.Next());
   AssertTrue(Statement.AsInteger(0) = 1);
   { a hostile value stays a value }
-  Statement := FConnection.Prepare('select count(*) from t where nome = :nome');
-  Statement.BindText('nome', 'x'' or ''1''=''1');
+  Statement := FConnection.Prepare('select count(*) from t where name = :name');
+  Statement.BindText('name', 'x'' or ''1''=''1');
   AssertTrue(Statement.Next());
   AssertTrue(Statement.AsInteger(0) = 0);
-  Statement := FConnection.Prepare('select count(*) from t where nome = :nome');
+  Statement := FConnection.Prepare('select count(*) from t where name = :name');
   Message := '';
   try
-    Statement.BindText('altro', 'x');
+    Statement.BindText('other', 'x');
   except
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('the statement has no parameter :altro', Message);
+  AssertEquals('the statement has no parameter :other', Message);
 end;
 
 procedure TConnectionTests.ExecuteAndLastId;
@@ -209,10 +209,10 @@ var
 begin
   Fill();
   AssertTrue(FConnection.LastId() = 2);
-  Statement := FConnection.Prepare('update t set intero = :intero');
-  Statement.BindInteger('intero', 7);
+  Statement := FConnection.Prepare('update t set amount = :amount');
+  Statement.BindInteger('amount', 7);
   AssertEquals(2, Statement.Execute());
-  AssertTrue('dopo Execute l''istruzione è chiusa', not Statement.IsOpen());
+  AssertTrue('after Execute the statement is closed', not Statement.IsOpen());
   Statement := FConnection.Prepare('delete from t where id = :id');
   Statement.BindInteger('id', 99);
   AssertEquals(0, Statement.Execute());
@@ -226,16 +226,16 @@ begin
   Fill();
   Message := '';
   try
-    FConnection.Prepare('select * from non_esiste');
+    FConnection.Prepare('select * from missing_table');
   except
     on E: EDbError do
       Message := E.Message;
   end;
-  AssertTrue(Message, Pos('non_esiste', Message) >= 0);
-  AssertTrue('preparare un''istruzione sbagliata non guasta la connessione', not FConnection.Failed);
+  AssertTrue(Message, Pos('missing_table', Message) >= 0);
+  AssertTrue('preparing a wrong statement does not spoil the connection', not FConnection.Failed);
   { a violated constraint: the error surfaces on execution, and the connection is marked }
-  Statement := FConnection.Prepare('insert into t (nome) values (:nome)');
-  Statement.BindText('nome', 'primo');
+  Statement := FConnection.Prepare('insert into t (name) values (:name)');
+  Statement.BindText('name', 'first');
   Message := '';
   try
     Statement.Execute();
@@ -246,10 +246,10 @@ begin
   AssertTrue(Message, Pos('UNIQUE', UpperCase(Message)) >= 0);
   AssertTrue(FConnection.Failed);
   AssertTrue(not Statement.IsOpen());
-  AssertEquals('la connessione funziona ancora', 2, CountRows(FConnection, 't'));
+  AssertEquals('the connection still works', 2, CountRows(FConnection, 't'));
   Message := '';
   try
-    FConnection.Exec('questo non è sql');
+    FConnection.Exec('this is not sql');
   except
     on E: EDbError do
       Message := E.Message;
@@ -272,7 +272,7 @@ begin
       Message := E.Message;
   end;
   AssertEquals('empty statement', Message);
-  Statement := FConnection.Prepare('select nome from t where id = :id');
+  Statement := FConnection.Prepare('select name from t where id = :id');
   Message := '';
   try
     Statement.ColumnCount();
@@ -291,7 +291,7 @@ begin
       Message := E.Message;
   end;
   AssertEquals('no row to read', Message);
-  Statement := FConnection.Prepare('select nome from t where id = :id');
+  Statement := FConnection.Prepare('select name from t where id = :id');
   Statement.BindInteger('id', 1);
   AssertTrue(Statement.Next());
   Message := '';
@@ -312,7 +312,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('connection prova is closed', Message);
+  AssertEquals('connection test is closed', Message);
 end;
 
 procedure TConnectionTests.Transactions;
@@ -338,7 +338,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('no transaction is open on prova', Message);
+  AssertEquals('no transaction is open on test', Message);
   Message := '';
   try
     FConnection.Rollback();
@@ -346,7 +346,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('no transaction is open on prova', Message);
+  AssertEquals('no transaction is open on test', Message);
   FConnection.BeginTransaction();
   Message := '';
   try
@@ -355,7 +355,7 @@ begin
     on E: EDbUsage do
       Message := E.Message;
   end;
-  AssertEquals('a transaction is already open on prova', Message);
+  AssertEquals('a transaction is already open on test', Message);
   FConnection.Rollback();
 end;
 
@@ -378,12 +378,12 @@ begin
   Fill();
   Other := Open(DbDefaultStatementTimeoutMs);
   Other.Exec('delete from t where id = 2');
-  AssertEquals('ciò che scrive una connessione lo vede l''altra', 1, CountRows(FConnection, 't'));
+  AssertEquals('what one connection writes the other one sees', 1, CountRows(FConnection, 't'));
   { foreign keys are on }
-  Other.Exec('create table figlio (id integer primary key, padre integer references t(id))');
+  Other.Exec('create table child (id integer primary key, parent integer references t(id))');
   Message := '';
   try
-    Other.Exec('insert into figlio (padre) values (99)');
+    Other.Exec('insert into child (parent) values (99)');
   except
     on E: EDbError do
       Message := E.Message;
@@ -394,7 +394,7 @@ end;
 
 procedure TConnectionTests.LongStatementIsInterrupted;
 const
-  Endless = 'with recursive conta(n) as (select 1 union all select n + 1 from conta) select count(*) from conta';
+  Endless = 'with recursive counter(n) as (select 1 union all select n + 1 from counter) select count(*) from counter';
 var
   Quick: TDbConnection;
   Statement: TDbStatement;
@@ -416,7 +416,7 @@ begin
       on E: EDbError do
         Message := E.Message;
     end;
-    AssertTrue('interrotta: ' + Message, Pos('interrupt', Message) >= 0);
+    AssertTrue('interrupted: ' + Message, Pos('interrupt', Message) >= 0);
   end;
   Quick.Close();
 end;
@@ -427,7 +427,7 @@ var
   Other: TDbConnection;
 begin
   Pool := TDbPool.Create();
-  AssertTrue(Pool.Take('prova') = nil);
+  AssertTrue(Pool.Take('test') = nil);
   Other := Open(DbDefaultStatementTimeoutMs);
   Pool.Give(Other);
   AssertEquals(0, Pool.IdleCount());

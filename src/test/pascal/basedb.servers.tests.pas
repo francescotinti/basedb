@@ -1,6 +1,6 @@
 { The same things against real servers, with BASEDB_TEST_PG, BASEDB_TEST_MYSQL (MariaDB) and
   BASEDB_TEST_MYSQL8 (MySQL): addresses like postgres://user:password@host:port/database. The
-  database is dirtied with the table basedb_prova. Without the variables these tests check
+  database is dirtied with the table basedb_test. Without the variables these tests check
   nothing. }
 unit basedb.servers.tests;
 
@@ -26,7 +26,7 @@ implementation
 const
   { quote, backslash before the quote, double quotes, comment, several statements: everything
     must stay a value }
-  Hostile = 'Zoë 日本 😀 x'', 1); drop table basedb_prova; -- \'' " \';
+  Hostile = 'Zoë 日本 😀 x'', 1); drop table basedb_test; -- \'' " \';
   Greedy = 'a' + #92 + #39 + ' or 1=1 -- ' + #92;
 
 function OpenServer(const Address: string): TDbConnection;
@@ -42,9 +42,9 @@ function CountRows(Connection: TDbConnection): Int;
 var
   Statement: TDbStatement;
 begin
-  Statement := Connection.Prepare('select count(*) as quante from basedb_prova');
+  Statement := Connection.Prepare('select count(*) as total from basedb_test');
   Statement.Next();
-  Result := Int(Statement.IntegerOf('quante'));
+  Result := Int(Statement.IntegerOf('total'));
   Statement.Close();
 end;
 
@@ -62,55 +62,55 @@ begin
   if Address = '' then
     Exit;
   Connection := OpenServer(Address);
-  Connection.Exec('drop table if exists basedb_prova');
+  Connection.Exec('drop table if exists basedb_test');
   Connection.Exec(CreateTable);
-  Statement := Connection.Prepare('insert into basedb_prova (nome, quanti, prezzo, reale, quando) '
-    + 'values (:nome, :quanti, :prezzo, :reale, cast(:quando as datetime))');
+  Statement := Connection.Prepare('insert into basedb_test (name, quantity, price, ratio, moment) '
+    + 'values (:name, :quantity, :price, :ratio, cast(:moment as datetime))');
   if Connection.Kind = dkPostgres then
-    Statement := Connection.Prepare('insert into basedb_prova (nome, quanti, prezzo, reale, quando) '
-      + 'values (:nome, :quanti, :prezzo, :reale, cast(:quando as timestamp))');
-  Statement.BindText('nome', Hostile);
-  Statement.BindInteger('quanti', 5000000000);
-  Statement.BindFloat('prezzo', 166.7);
-  Statement.BindFloat('reale', 0.1 + 0.2);
-  Statement.BindText('quando', '2026-12-09 18:30:15');
+    Statement := Connection.Prepare('insert into basedb_test (name, quantity, price, ratio, moment) '
+      + 'values (:name, :quantity, :price, :ratio, cast(:moment as timestamp))');
+  Statement.BindText('name', Hostile);
+  Statement.BindInteger('quantity', 5000000000);
+  Statement.BindFloat('price', 166.7);
+  Statement.BindFloat('ratio', 0.1 + 0.2);
+  Statement.BindText('moment', '2026-12-09 18:30:15');
   AssertEquals(Variable, 1, Statement.Execute());
   AssertTrue(Variable, Connection.LastId() = 1);
-  Statement := Connection.Prepare('insert into basedb_prova (nome, quanti) values (:nome, :quanti)');
-  Statement.BindText('nome', Greedy);
-  Statement.BindNull('quanti');
+  Statement := Connection.Prepare('insert into basedb_test (name, quantity) values (:name, :quantity)');
+  Statement.BindText('name', Greedy);
+  Statement.BindNull('quantity');
   AssertEquals(Variable, 1, Statement.Execute());
   { the hostile values stayed values: two rows, the table is there, and they come back identical }
   AssertEquals(Variable, 2, CountRows(Connection));
-  Statement := Connection.Prepare('select * from basedb_prova where nome = :nome');
-  Statement.BindText('nome', Hostile);
+  Statement := Connection.Prepare('select * from basedb_test where name = :name');
+  Statement.BindText('name', Hostile);
   AssertTrue(Variable, Statement.Next());
   AssertEquals(Variable, 6, Statement.ColumnCount());
-  AssertEquals(Variable, Hostile, Statement.TextOf('nome'));
-  AssertTrue(Variable + ': un intero oltre i 32 bit', Statement.IntegerOf('quanti') = 5000000000);
-  AssertEquals(Variable, '166.7', DbFloatText(Statement.FloatOf('prezzo')));
-  AssertTrue(Variable, Statement.FloatOf('reale') = 0.1 + 0.2);
-  AssertTrue(Variable, Statement.AsMoment(Statement.ColumnIndex('quando'), Moment));
+  AssertEquals(Variable, Hostile, Statement.TextOf('name'));
+  AssertTrue(Variable + ': an integer beyond 32 bits', Statement.IntegerOf('quantity') = 5000000000);
+  AssertEquals(Variable, '166.7', DbFloatText(Statement.FloatOf('price')));
+  AssertTrue(Variable, Statement.FloatOf('ratio') = 0.1 + 0.2);
+  AssertTrue(Variable, Statement.AsMoment(Statement.ColumnIndex('moment'), Moment));
   AssertEquals(Variable, '46365.7710069444', DbFloatText(Moment));
   AssertTrue(Variable, not Statement.Next());
-  Statement := Connection.Prepare('select id, quanti from basedb_prova where nome = :nome');
-  Statement.BindText('nome', Greedy);
+  Statement := Connection.Prepare('select id, quantity from basedb_test where name = :name');
+  Statement.BindText('name', Greedy);
   AssertTrue(Variable, Statement.Next());
   AssertTrue(Variable, Statement.IntegerOf('id') = 2);
-  AssertTrue(Variable, Statement.IsNullOf('quanti'));
-  AssertTrue(Variable + ': il valore non ha allargato la ricerca', not Statement.Next());
+  AssertTrue(Variable, Statement.IsNullOf('quantity'));
+  AssertTrue(Variable + ': the value did not widen the search', not Statement.Next());
   { a value that tries to close the text finds nothing, instead of finding everything }
-  Statement := Connection.Prepare('select count(*) as quante from basedb_prova where nome = :nome');
-  Statement.BindText('nome', 'x'' or ''1''=''1');
+  Statement := Connection.Prepare('select count(*) as total from basedb_test where name = :name');
+  Statement.BindText('name', 'x'' or ''1''=''1');
   AssertTrue(Variable, Statement.Next());
-  AssertTrue(Variable, Statement.IntegerOf('quante') = 0);
+  AssertTrue(Variable, Statement.IntegerOf('total') = 0);
   { a write while scrolling the rows of a select on the same connection }
-  Statement := Connection.Prepare('select id from basedb_prova order by id');
+  Statement := Connection.Prepare('select id from basedb_test order by id');
   Rows := 0;
   while Statement.Next() do
   begin
-    Writing := Connection.Prepare('update basedb_prova set quanti = :quanti where id = :id');
-    Writing.BindInteger('quanti', 5);
+    Writing := Connection.Prepare('update basedb_test set quantity = :quantity where id = :id');
+    Writing.BindInteger('quantity', 5);
     Writing.BindInteger('id', Statement.IntegerOf('id'));
     AssertEquals(Variable, 1, Writing.Execute());
     Rows := Rows + 1;
@@ -118,7 +118,7 @@ begin
   AssertEquals(Variable, 2, Rows);
   { transactions }
   Connection.BeginTransaction();
-  Connection.Exec('delete from basedb_prova');
+  Connection.Exec('delete from basedb_test');
   Connection.Rollback();
   AssertEquals(Variable, 2, CountRows(Connection));
   { a healthy connection is pooled and taken back, the same one }
@@ -131,7 +131,7 @@ begin
   AssertEquals(Variable, 0, Pool.IdleCount());
   { a transaction left open is rolled back when the connection returns to the pool }
   Second.BeginTransaction();
-  Second.Exec('delete from basedb_prova');
+  Second.Exec('delete from basedb_test');
   Pool.Give(Second);
   AssertEquals(Variable, 1, Pool.IdleCount());
   Connection := Pool.Take('server');
@@ -142,8 +142,8 @@ begin
   State := '';
   Code := 0;
   try
-    Statement := Connection.Prepare('insert into basedb_prova (nome) values (:nome)');
-    Statement.BindText('nome', Hostile);
+    Statement := Connection.Prepare('insert into basedb_test (name) values (:name)');
+    Statement.BindText('name', Hostile);
     Statement.Execute();
   except
     on E: EDbError do
@@ -169,7 +169,7 @@ begin
   AssertTrue(Variable, Connection.Closed);
   { MaxIdle = 0: no reuse }
   Connection := OpenServer(Address);
-  Connection.Exec('drop table basedb_prova');
+  Connection.Exec('drop table basedb_test');
   Pool.MaxIdle := 0;
   Pool.Give(Connection);
   AssertEquals(Variable, 0, Pool.IdleCount());
@@ -189,16 +189,16 @@ begin
       Message := E.Message;
   end;
   AssertTrue(Address, Message <> '');
-  AssertTrue(Message, Pos('parola-molto-segreta', Message) < 0);
+  AssertTrue(Message, Pos('very-secret-password', Message) < 0);
 end;
 
 procedure TServersTests.Postgres;
 begin
   if DbEnvironment('BASEDB_TEST_PG') = '' then
     Exit;
-  Common('BASEDB_TEST_PG', 'create table basedb_prova (id serial primary key, nome text not null unique, '
-    + 'quanti bigint, prezzo numeric(10,2), reale double precision, quando timestamp)');
-  Unreachable('postgres://ada:parola-molto-segreta@127.0.0.1:1/base');
+  Common('BASEDB_TEST_PG', 'create table basedb_test (id serial primary key, name text not null unique, '
+    + 'quantity bigint, price numeric(10,2), ratio double precision, moment timestamp)');
+  Unreachable('postgres://ada:very-secret-password@127.0.0.1:1/base');
 end;
 
 { The server closes the connection while it is pooled: the first use of the reused one
@@ -225,15 +225,15 @@ begin
   AssertEquals(2, Pool.IdleCount());
   Message := '';
   try
-    Statement := First.Prepare('select pg_terminate_backend(pg_backend_pid()) as chiusa');
+    Statement := First.Prepare('select pg_terminate_backend(pg_backend_pid()) as closed');
     Statement.Next();
   except
     on E: EDbError do
       Message := E.Message;
   end;
-  AssertTrue('la connessione è caduta', Message <> '');
+  AssertTrue('the connection was dropped', Message <> '');
   AssertTrue(First.Failed);
-  AssertEquals('le altre tenute da parte sono state buttate', 0, Pool.IdleCount());
+  AssertEquals('the other pooled ones were discarded', 0, Pool.IdleCount());
   Pool.Give(First);
   AssertEquals(0, Pool.IdleCount());
   { a new connection, used successfully, does not discard the others if it then fails }
@@ -243,7 +243,7 @@ begin
   First.Exec('select 1');
   Message := '';
   try
-    First.Exec('select * from tabella_che_non_esiste');
+    First.Exec('select * from table_that_does_not_exist');
   except
     on E: EDbError do
       Message := E.Message;
@@ -259,16 +259,16 @@ procedure TServersTests.MariaDb;
 begin
   if DbEnvironment('BASEDB_TEST_MYSQL') = '' then
     Exit;
-  Common('BASEDB_TEST_MYSQL', 'create table basedb_prova (id integer auto_increment primary key, '
-    + 'nome varchar(190) not null unique, quanti bigint, prezzo decimal(10,2), reale double, quando datetime) '
+  Common('BASEDB_TEST_MYSQL', 'create table basedb_test (id integer auto_increment primary key, '
+    + 'name varchar(190) not null unique, quantity bigint, price decimal(10,2), ratio double, moment datetime) '
     + 'default charset=utf8mb4');
-  Unreachable('mysql://ada:parola-molto-segreta@127.0.0.1:1/base');
+  Unreachable('mysql://ada:very-secret-password@127.0.0.1:1/base');
 end;
 
 procedure TServersTests.Mysql;
 begin
-  Common('BASEDB_TEST_MYSQL8', 'create table basedb_prova (id integer auto_increment primary key, '
-    + 'nome varchar(190) not null unique, quanti bigint, prezzo decimal(10,2), reale double, quando datetime) '
+  Common('BASEDB_TEST_MYSQL8', 'create table basedb_test (id integer auto_increment primary key, '
+    + 'name varchar(190) not null unique, quantity bigint, price decimal(10,2), ratio double, moment datetime) '
     + 'default charset=utf8mb4');
 end;
 
