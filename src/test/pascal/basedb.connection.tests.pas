@@ -1,5 +1,5 @@
-{ Connessione e istruzioni sopra SQLite, su un file in una cartella temporanea: parametri e colonne
-  coi loro tipi, NULL, errori, transazioni, tempo massimo, ciò che resta dopo Close. }
+{ Connection and statements on top of SQLite, on a file in a temporary directory: parameters and
+  columns with their types, NULL, errors, transactions, timeout, what remains after Close. }
 unit basedb.connection.tests;
 
 interface
@@ -146,7 +146,7 @@ begin
     Seen := Seen + Statement.AsText(0) + ';';
   AssertEquals('primo;secondo;', Seen);
   AssertTrue('finite le righe, Next resta falso', not Statement.Next());
-  { senza righe le colonne si conoscono lo stesso }
+  { with no rows the columns are known all the same }
   Statement := FConnection.Prepare('select id, nome from t where id > 100');
   AssertTrue(not Statement.Next());
   AssertEquals(2, Statement.ColumnCount());
@@ -180,14 +180,14 @@ var
   Message: string;
 begin
   Fill();
-  { lo stesso nome due volte, maiuscole e minuscole indifferenti }
+  { the same name twice, case-insensitive }
   Statement := FConnection.Prepare('select count(*) from t where nome = :Nome or testo = :nome');
   AssertTrue(Statement.HasParam('NOME'));
   AssertTrue(not Statement.HasParam('altro'));
   Statement.BindText('nome', 'primo');
   AssertTrue(Statement.Next());
   AssertTrue(Statement.AsInteger(0) = 1);
-  { un valore ostile resta un valore }
+  { a hostile value stays a value }
   Statement := FConnection.Prepare('select count(*) from t where nome = :nome');
   Statement.BindText('nome', 'x'' or ''1''=''1');
   AssertTrue(Statement.Next());
@@ -233,7 +233,7 @@ begin
   end;
   AssertTrue(Message, Pos('non_esiste', Message) >= 0);
   AssertTrue('preparare un''istruzione sbagliata non guasta la connessione', not FConnection.Failed);
-  { un vincolo violato: l'errore arriva eseguendo, e la connessione è segnata }
+  { a violated constraint: the error surfaces on execution, and the connection is marked }
   Statement := FConnection.Prepare('insert into t (nome) values (:nome)');
   Statement.BindText('nome', 'primo');
   Message := '';
@@ -379,7 +379,7 @@ begin
   Other := Open(DbDefaultStatementTimeoutMs);
   Other.Exec('delete from t where id = 2');
   AssertEquals('ciò che scrive una connessione lo vede l''altra', 1, CountRows(FConnection, 't'));
-  { le chiavi esterne sono accese }
+  { foreign keys are on }
   Other.Exec('create table figlio (id integer primary key, padre integer references t(id))');
   Message := '';
   try
@@ -402,7 +402,7 @@ var
   Round: Int;
 begin
   Quick := Open(100);
-  { due volte: il tempo riparte a ogni istruzione, la seconda non trova quello della prima scaduto }
+  { twice: the time restarts at each statement, the second does not find the first one's expired }
   for Round := 1 to 2 do
   begin
     Statement := Quick.Prepare('select 1');

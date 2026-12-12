@@ -1,12 +1,13 @@
-{ PostgreSQL per le pagine: il collegamento a libpq.
+{ PostgreSQL: the binding to libpq.
 
-  La libreria (libpq.so.5) si carica quando serve, con dlopen: il programma non la chiede per
-  partire, e chi usa solo SQLite non deve averla installata. Non serve il pacchetto di sviluppo.
+  The library (libpq.so.5) is loaded when needed, with dlopen: the program does not require it
+  to start, and those who only use SQLite need not have it installed. The development package
+  is not needed.
 
-  I valori viaggiano sempre come parametri (PQexecParams), mai dentro il testo dell'istruzione:
-  i :nome diventano $1, $2…, e ogni valore parte col tipo che gli dà la versione per Free
-  Pascal (testo, intero a 64 bit, reale, intero per un booleano, sconosciuto per un nullo).
-  Il risultato arriva tutto insieme, come testo; il tipo di ogni colonna viene dal suo OID. }
+  Values always travel as parameters (PQexecParams), never inside the statement text:
+  the :name parameters become $1, $2…, and each value is sent with the type the Free Pascal
+  version gives it (text, 64-bit integer, real, integer for a boolean, unknown for a null).
+  The result arrives all at once, as text; the type of each column comes from its OID. }
 unit basedb.postgres;
 
 interface
@@ -21,13 +22,13 @@ type
   private
     FHandle: Pointer;
     FChanges: Int;
-    { il messaggio di una connessione fallita può riportare l'indirizzo: la parola d'ordine non
-      deve finire in una pagina d'errore }
+    { the message of a failed connection may quote the address: the password must not
+      end up in an error page }
     FSecret: string;
     function Clean(const Message: string): string;
   public
-    { Host può essere la cartella di un socket Unix. SslMode: '', 'require' o 'verify-full'
-      (con CaFile). Un'eccezione se la connessione non riesce. }
+    { Host may be the directory of a Unix socket. SslMode: '', 'require' or 'verify-full'
+      (with CaFile). Raises an exception if the connection fails. }
     constructor Create(const Host: string; Port: Int; const User, Password, Database, SslMode, CaFile: string);
     procedure Close; override;
     procedure Exec(const Sql: string); override;
@@ -39,7 +40,7 @@ type
   TPgStatement = class(TDbDriverStatement)
   private
     FConnection: TPgConnection;
-    { l'istruzione con $1, $2… al posto dei :nome }
+    { the statement with $1, $2… in place of the :name parameters }
     FSql: string;
     FNames: TList<String>;
     FValues: TList<String>;
@@ -70,13 +71,14 @@ type
     function ColumnMomentShift(Column: Int): Float64; override;
   end;
 
-{ Carica libpq; un'eccezione che dice che cosa manca se non c'è. Va chiamata all'avvio, quando
-  il programma ha ancora un filo solo. }
+{ Loads libpq; raises an exception saying what is missing if it is not there. Must be called
+  at startup, while the program still has a single thread. }
 procedure PgLoad;
-{ L'istruzione con $1, $2… al posto dei :nome (lo stesso nome ha lo stesso numero; «::» è un
-  cambio di tipo e resta), e in Names i nomi in minuscolo nell'ordine dei numeri. }
+{ The statement with $1, $2… in place of the :name parameters (the same name gets the same
+  number; «::» is a type cast and is left alone), and Names gets the names in lower case in
+  the order of the numbers. }
 function PgNumbered(const Sql: string; Names: TList<String>): string;
-{ Lo stato SQL (cinque caratteri) dentro il messaggio di un errore di questo motore; '' se non c'è. }
+{ The SQL state (five characters) inside an error message of this engine; '' if there is none. }
 function PgSqlState(const Message: string): string;
 
 implementation
@@ -112,7 +114,7 @@ const
   { PG_DIAG_SQLSTATE }
   FieldSqlState = 67;
   ConnectTimeoutSeconds = '5';
-  { gli OID dei tipi di PostgreSQL che contano }
+  { the OIDs of the PostgreSQL types that matter }
   OidBool = 16;
   OidInt8 = 20;
   OidInt2 = 21;
@@ -190,7 +192,7 @@ begin
   GLoaded := True;
 end;
 
-{ Un testo del C (che finisce con uno zero) in una stringa nostra; '' se il puntatore è nullo. }
+{ A C text (zero-terminated) into a string of ours; '' if the pointer is null. }
 function FromC(Text: Pointer): string;
 begin
   if Text = nil then
@@ -198,8 +200,8 @@ begin
   Result := BytesToString(Text, Int(c_strlen(Text)));
 end;
 
-{ Una copia del testo che finisce con uno zero, da liberare con free: un puntatore che resta
-  valido finché serve alla libreria, anche per un testo vuoto. }
+{ A zero-terminated copy of the text, to be released with free: a pointer that stays
+  valid as long as the library needs it, even for an empty text. }
 function ToC(const Text: string): Pointer;
 begin
   Result := c_malloc(UInt64(Length(Text) + 1));
@@ -213,8 +215,8 @@ begin
   c_memcpy(Pointer(UInt64(Table) + UInt64(Index * 8)), @Value, 8);
 end;
 
-{ Il valore passa per una variabile locale: con @Result il compilatore (Blaise 0.17.0-SNAPSHOT) si ferma
-  con «address taken of promoted register» compilando chi chiama. }
+{ The value goes through a local variable: with @Result the compiler (Blaise 0.17.0-SNAPSHOT)
+  stops with «address taken of promoted register» while compiling the caller. }
 function GetPointer(Table: Pointer; Index: Int): Pointer;
 var
   Slot: Pointer;
@@ -279,7 +281,7 @@ begin
     Result := Copy(Message, Position + Length(StateMarker), 5);
 end;
 
-{ Il messaggio di un risultato fallito, su una riga, con lo stato SQL in coda. }
+{ The message of a failed result, on one line, with the SQL state at the end. }
 function ReplyProblem(Reply: Pointer; Connection: Pointer): string;
 var
   State: string;
@@ -502,7 +504,7 @@ end;
 
 procedure TPgStatement.BindFloat(Index: Int; Value: Float64);
 begin
-  { diciassette cifre: il numero che arriva è quello che è partito }
+  { seventeen digits: the number that arrives is the one that was sent }
   FValues.SetItem(Index - 1, Format('%.17g', [Value]));
   FNulls.SetItem(Index - 1, False);
   FTypes.SetItem(Index - 1, OidFloat8);
@@ -510,7 +512,7 @@ end;
 
 procedure TPgStatement.BindBoolean(Index: Int; Value: Boolean);
 begin
-  { come la versione per Free Pascal: un intero, 0 o 1 }
+  { like the Free Pascal version: an integer, 0 or 1 }
   if Value then
     FValues.SetItem(Index - 1, '1')
   else
@@ -521,7 +523,7 @@ end;
 
 procedure TPgStatement.BindNull(Index: Int);
 begin
-  { tipo sconosciuto: si adatta alla colonna (un nullo dichiarato testo non entra in una data) }
+  { unknown type: it adapts to the column (a null declared as text does not fit into a date) }
   FValues.SetItem(Index - 1, '');
   FNulls.SetItem(Index - 1, True);
   FTypes.SetItem(Index - 1, 0);
@@ -600,8 +602,8 @@ begin
   Result := PQftype(FReply, Int32(Column));
 end;
 
-{ Il nome con cui basedb.connection classifica la colonna come fa SQLdb con PostgreSQL: i numeri esatti
-  (numeric, money) si leggono come reali. }
+{ The name by which basedb.connection classifies the column the way SQLdb does with PostgreSQL:
+  exact numbers (numeric, money) are read as reals. }
 function TPgStatement.ColumnDeclaredType(Column: Int): string;
 begin
   case Oid(Column) of
@@ -637,7 +639,7 @@ begin
   if (FRow < 0) or (FRow >= FRows) then
     Exit;
   Result := BytesToString(PQgetvalue(FReply, Int32(FRow), Int32(Column)), PQgetlength(FReply, Int32(FRow), Int32(Column)));
-  { di una data resta la parte che basedb.connection sa leggere; frazioni e fuso sono in ColumnMomentShift }
+  { of a date, the part basedb.connection can read is kept; fractions and zone are in ColumnMomentShift }
   Kind := Oid(Column);
   if ((Kind = OidTimestamp) or (Kind = OidTimestampZone)) and (Length(Result) > 19) then
     Result := Copy(Result, 0, 19)
@@ -671,9 +673,9 @@ begin
     Result := 0.0;
 end;
 
-{ «2026-12-09 18:30:15.25+01»: dopo i secondi, la frazione e (per un tipo col fuso) lo
-  scarto dall'ora universale. SQLdb legge il valore universale: qui lo si ritrova togliendo
-  lo scarto. }
+{ «2026-12-09 18:30:15.25+01»: after the seconds, the fraction and (for a type with a time
+  zone) the offset from universal time. SQLdb reads the universal value: here it is recovered
+  by subtracting the offset. }
 function TPgStatement.ColumnMomentShift(Column: Int): Float64;
 var
   Text: string;
@@ -699,7 +701,7 @@ begin
     Digits := 0;
     while (Position < Length(Text)) and (Text[Position] >= 48) and (Text[Position] <= 57) do
     begin
-      { SQLdb tiene i millisecondi }
+      { SQLdb keeps milliseconds }
       if Digits < 3 then
       begin
         Scale := Scale / 10.0;

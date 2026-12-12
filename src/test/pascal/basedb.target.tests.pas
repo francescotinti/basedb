@@ -1,4 +1,4 @@
-{ Indirizzi delle basi, e i parametri :nome come li vuole ciascun motore. }
+{ Database addresses, and the :name parameters the way each engine wants them. }
 unit basedb.target.tests;
 
 interface
@@ -37,7 +37,7 @@ begin
   AssertEquals(5433, Target.Port);
   AssertEquals('negozio uno', Target.Database);
   AssertTrue(Target.Tls = dtDefault);
-  { l'ultima @ separa le credenziali }
+  { the last @ separates the credentials }
   Target := DbParseTarget('negozio', 'PostgreSQL://ada:p@ss@host/base?socket=/run/postgresql');
   AssertEquals('p@ss', Target.Password);
   AssertEquals('host', Target.Host);
@@ -50,7 +50,7 @@ begin
   AssertTrue(Target.Tls = dtRequire);
   Target := DbParseTarget('negozio', 'mariadb://ada:x@host/base');
   AssertTrue(Target.Kind = dkMysql);
-  { senza parola nell'indirizzo: la mette chi chiama; una parola vuota scritta è una parola }
+  { no password in the address: the caller supplies it; an empty password written out is a password }
   Target := DbParseTarget('negozio', 'postgres://ada@host/base');
   AssertEquals('', Target.Password);
   AssertTrue(not Target.PasswordGiven);
@@ -85,7 +85,7 @@ begin
     AssertTrue(Wrong[Index] + ': ' + Message, Pos(Reason[Index], Message) >= 0);
     AssertTrue(Message, StartsStr('indirizzo della base negozio: ', Message));
   end;
-  { la parola d'ordine non finisce nel messaggio }
+  { the password does not end up in the message }
   Message := '';
   try
     DbParseTarget('negozio', 'postgres://ada:parola-molto-segreta@host:porta/base');
@@ -110,7 +110,7 @@ begin
   AssertEquals(0, DbParamNames('select 1').Count);
 end;
 
-{ I :nome diventano $1, $2…: lo stesso nome ha lo stesso numero, «::» resta un cambio di tipo. }
+{ The :name parameters become $1, $2…: the same name gets the same number, «::» stays a type cast. }
 procedure TTargetTests.PostgresNumbering;
 var
   Names: TList<String>;
@@ -132,7 +132,7 @@ begin
   AssertEquals('', PgSqlState('database is locked'));
 end;
 
-{ I :nome diventano «?»: ogni occorrenza il suo, con la posizione del nome a cui appartiene. }
+{ The :name parameters become «?»: one per occurrence, with the position of the name it belongs to. }
 procedure TTargetTests.MysqlMarking;
 var
   Names: TList<String>;

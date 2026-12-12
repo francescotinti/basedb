@@ -1,8 +1,8 @@
-{ I valori che passano fra il programma e una base di dati: numeri reali scritti e letti come testo,
-  e momenti scritti come li scrive lo standard ISO.
+{ The values that pass between the program and a database: real numbers written and read as text,
+  and moments written the way the ISO standard writes them.
 
-  I reali si scrivono come FloatToStr di Free Pascal (al più 15 cifre significative), con le cifre
-  calcolate esatte: Blaise 0.17.0-SNAPSHOT non ha un FloatToStr che rilasci il testo restituito. }
+  Reals are written like Free Pascal's FloatToStr (at most 15 significant digits), with the digits
+  computed exactly: Blaise 0.17.0-SNAPSHOT has no FloatToStr that releases the text it returns. }
 unit basedb.values;
 
 interface
@@ -11,7 +11,7 @@ uses
   SysUtils, StrUtils, Generics.Collections;
 
 type
-  { Le cifre decimali di un numero positivo: vale 0,c1c2c3… × 10^DotPos. }
+  { The decimal digits of a positive number: it equals 0.c1c2c3… × 10^DotPos. }
   TDbDecimal = class
   public
     Digits: TList<Int>;
@@ -19,31 +19,31 @@ type
     constructor Create;
   end;
 
-{ Come FloatToStr di Free Pascal: al più 15 cifre significative, senza zeri in coda. }
+{ Like Free Pascal's FloatToStr: at most 15 significant digits, no trailing zeros. }
 function DbFloatText(Number: Float64): string;
-{ Parte intera, punto, Decimals cifre. }
+{ Integer part, point, Decimals digits. }
 function DbFixedText(Number: Float64; Decimals: Int): string;
-{ Un intero scritto in cifre (o $ e cifre esadecimali), con segno e spazi davanti; falso se il
-  testo è altro. }
+{ An integer written in digits (or $ and hexadecimal digits), with sign and leading spaces;
+  false if the text is anything else. }
 function DbParseInteger(const Text: string; out Number: Int64): Boolean;
-{ Un reale col punto decimale e, se c'è, l'esponente; falso se il testo è altro. }
+{ A real with a decimal point and, if present, the exponent; false if the text is anything else. }
 function DbParseFloat(const Text: string; out Number: Float64): Boolean;
-{ Un testo 'AAAA-MM-GG', 'AAAA-MM-GG hh:mm[:ss]' o 'hh:mm[:ss]' come giorni dal 30 dicembre 1899,
-  con l'ora nella parte decimale; falso se non è scritto così. }
+{ A text 'YYYY-MM-DD', 'YYYY-MM-DD hh:mm[:ss]' or 'hh:mm[:ss]' as days since 30 December 1899,
+  with the time in the fractional part; false if it is not written that way. }
 function DbParseIsoMoment(const Text: string; out Moment: Float64): Boolean;
 
 implementation
 
 const
-  { giorni fra il 30 dicembre 1899 e il primo gennaio 1970 }
+  { days between 30 December 1899 and 1 January 1970 }
   UnixEpochDay = 25569;
 
 const
   LimbBase = 1000000000;
-  { quante cifre Free Pascal chiede per un Double e per un Extended }
+  { how many digits Free Pascal asks for a Double and for an Extended }
   DoubleDigits = 17;
   ExtendedDigits = 21;
-  { le cifre mostrate dal formato generale e dal formato esponenziale di FloatToDecimal }
+  { the digits shown by the general format and by the exponential format of FloatToDecimal }
   GeneralDigits = 15;
   DecimalDigits = 17;
   TwoTo53 = 9007199254740992.0;
@@ -71,9 +71,9 @@ begin
   Result := (Number > 1.7976931348623157e308) or (Number < -1.7976931348623157e308);
 end;
 
-{ ------------------------------------------------------------------ cifre esatte }
+{ ------------------------------------------------------------------ exact digits }
 
-{ Number = Mantissa × 2^Exponent, con Mantissa intera. Moltiplicare e dividere per due è esatto. }
+{ Number = Mantissa × 2^Exponent, with an integer Mantissa. Multiplying and dividing by two is exact. }
 procedure Decompose(Number: Float64; out Mantissa: Int64; out Exponent: Int);
 var
   Scaled: Float64;
@@ -85,7 +85,7 @@ begin
     Scaled := Scaled / 2.0;
     Inc(Exponent);
   end;
-  { sotto 2^53 può avere una parte dopo la virgola: la si porta via raddoppiando }
+  { below 2^53 it may have a fractional part: it is removed by doubling }
   while (Scaled < TwoTo53) and (WholeToFloat(Trunc(Scaled)) <> Scaled) do
   begin
     Scaled := Scaled * 2.0;
@@ -113,8 +113,8 @@ begin
   end;
 end;
 
-{ Le prime Wanted cifre significative di Number (> 0), esatte. Si ferma prima se il numero
-  finisce; Sticky dice se dopo l'ultima cifra data resta qualcosa che non è zero. }
+{ The first Wanted significant digits of Number (> 0), exact. It stops earlier if the number
+  ends; Sticky tells whether anything non-zero remains after the last digit given. }
 function ExactDigits(Number: Float64; Wanted: Int; out Sticky: Boolean): TDbDecimal;
 var
   Limbs: TList<Int64>;
@@ -147,7 +147,7 @@ begin
   end
   else
   begin
-    { m / 2^k = m × 5^k / 10^k: l'intero m × 5^k ha le stesse cifre }
+    { m / 2^k = m × 5^k / 10^k: the integer m × 5^k has the same digits }
     Left := -Exponent;
     while Left > 0 do
     begin
@@ -167,7 +167,7 @@ begin
     Limb := Limbs[Index];
     if (Result.Digits.Count >= Wanted) and (Index < Limbs.Count - 1) then
     begin
-      { le cifre che servono ci sono già: del resto basta sapere se è zero }
+      { the digits needed are already there: of the rest it is enough to know whether it is zero }
       if Limb <> 0 then
         Sticky := True;
       Total := Total + 9;
@@ -176,7 +176,7 @@ begin
     Divisor := LimbBase div 10;
     Place := 9;
     if Index = Limbs.Count - 1 then
-      { il pezzo più alto non ha zeri davanti }
+      { the highest chunk has no leading zeros }
       while (Divisor > 1) and (Limb < Divisor) do
       begin
         Divisor := Divisor div 10;
@@ -208,9 +208,10 @@ begin
     Digits.Delete(Digits.Count - 1);
 end;
 
-{ round_digits di flt_core.inc: taglia a Keep cifre. Con HalfEven una metà esatta va alla cifra
-  pari; senza, metà in su, e un 4 seguito solo da 9 fino alla penultima cifra (che dev'essere
-  almeno 8) vale come un 5: è la correzione di Free Pascal per i numeri come 1.00499999999999989. }
+{ round_digits of flt_core.inc: cuts to Keep digits. With HalfEven an exact half goes to the even
+  digit; without it, half rounds up, and a 4 followed only by 9s up to the next-to-last digit
+  (which must be at least 8) counts as a 5: it is Free Pascal's correction for numbers such as
+  1.00499999999999989. }
 procedure RoundDigits(Value: TDbDecimal; Keep: Int; HalfEven: Boolean);
 var
   Count, Index, RoundDigit: Int;
@@ -251,18 +252,18 @@ begin
     Value.Digits[Index] := Value.Digits[Index] + 1;
     if Value.Digits[Index] < 10 then
     begin
-      { il riporto si ferma qui: le cifre dopo, diventate zero, non si tengono }
+      { the carry stops here: the digits after it, now zero, are not kept }
       Truncate(Value.Digits, Index + 1);
       Exit;
     end;
   end;
-  { il riporto è uscito dalla prima cifra }
+  { the carry went out of the first digit }
   Value.Digits.Clear();
   Value.Digits.Add(1);
   Value.DotPos := Value.DotPos + 1;
 end;
 
-{ Le cifre che Free Pascal ha in mano prima di impaginare: Needed è 17 per un Double, 21 per un
+{ The digits Free Pascal has in hand before formatting: Needed is 17 for a Double, 21 for an
   Extended. Number > 0. }
 function SourceDigits(Number: Float64; Needed: Int): TDbDecimal;
 var
@@ -275,7 +276,7 @@ begin
     RoundDigits(Result, Needed, True);
 end;
 
-{ La forma esponenziale: Shown cifre (con zeri in coda se servono), e l'esponente è DotPos - 1. }
+{ The exponential form: Shown digits (with trailing zeros if needed), and the exponent is DotPos - 1. }
 function ScientificDigits(Number: Float64; Needed, Shown: Int): TDbDecimal;
 begin
   if Number = 0.0 then
@@ -397,8 +398,8 @@ end;
 
 { ------------------------------------------------------------------ FloatToStr }
 
-{ FloatToStrF(x, ffGeneral, 15, 0): forma solita se l'esponente sta fra -5 e 14, altrimenti
-  mantissa ed esponente («1E20», «1.5E-7»). }
+{ FloatToStrF(x, ffGeneral, 15, 0): plain form if the exponent is between -5 and 14, otherwise
+  mantissa and exponent («1E20», «1.5E-7»). }
 function GeneralText(Number: Float64; Needed: Int): string;
 var
   Value: TDbDecimal;
@@ -411,7 +412,7 @@ begin
     Exit('0');
   Value := ScientificDigits(Number, Needed, GeneralDigits);
   Exponent := Value.DotPos - 1;
-  { gli zeri in coda non si scrivono }
+  { trailing zeros are not written }
   Last := Value.Digits.Count - 1;
   while (Last > 0) and (Value.Digits[Last] = 0) do
     Dec(Last);
@@ -461,7 +462,7 @@ begin
   Result := GeneralText(Number, DoubleDigits);
 end;
 
-{ ------------------------------------------------------------------ dal testo al numero }
+{ ------------------------------------------------------------------ from text to number }
 
 function IsDigitCode(Code: Int): Boolean;
 begin
@@ -548,7 +549,7 @@ begin
   Negative := ByteAt(Text, Position) = 45;
   if Negative or (ByteAt(Text, Position) = 43) then
     Inc(Position);
-  { le prime 18 cifre stanno esatte in un intero; le altre spostano solo l'esponente }
+  { the first 18 digits fit exactly in an integer; the others only shift the exponent }
   Whole := 0;
   Digits := 0;
   Kept := 0;
@@ -602,19 +603,20 @@ begin
     Exit;
   if (Exponent > 400) or (Exponent < -400) then
     Exit;
-  { gli zeri in coda dopo la virgola si tolgono da interi: 9007199254740993.0 è quel numero
-    intero, senza una divisione in più che arrotonderebbe due volte }
+  { trailing zeros after the decimal point are removed as integers: 9007199254740993.0 is that
+    integer number, without an extra division that would round twice }
   while (Exponent < 0) and (Whole <> 0) and (Whole mod 10 = 0) do
   begin
     Whole := Whole div 10;
     Inc(Exponent);
   end;
   Mantissa := Whole;
-  { 10^22 è l'ultima potenza di dieci esatta in un reale. Con al più 15 cifre e un esponente
-    fino a 22 l'arrotondamento è uno solo, quindi il numero è quello giusto; ciò che avanza
-    dell'esponente passa alla mantissa finché resta un intero esatto (1e25 = 1000 × 10^22).
-    Oltre (più di 15 cifre, esponenti molto grandi o molto piccoli) si scala a pezzi e
-    l'ultima cifra del numero letto può differire da quella di Free Pascal. }
+  { 10^22 is the last power of ten that is exact in a real. With at most 15 digits and an
+    exponent up to 22 there is a single rounding, so the number is the right one; what is left
+    of the exponent goes into the mantissa as long as it stays an exact integer
+    (1e25 = 1000 × 10^22). Beyond that (more than 15 digits, very large or very small
+    exponents) it is scaled in pieces and the last digit of the number read may differ from
+    Free Pascal's. }
   while (Exponent > 22) and (Mantissa < 900000000000000.0) do
   begin
     Mantissa := Mantissa * 10.0;
@@ -642,7 +644,7 @@ begin
   Result := True;
 end;
 
-{ ------------------------------------------------------------------ momenti }
+{ ------------------------------------------------------------------ moments }
 
 function DigitsAt(const Text: string; Start, Count: Int; out Number: Int): Boolean;
 var
@@ -660,7 +662,7 @@ begin
   Result := True;
 end;
 
-{ I giorni dal primo gennaio 1970 a una data del calendario gregoriano. }
+{ The days from 1 January 1970 to a date of the Gregorian calendar. }
 function DaysFromCivil(Year, Month, Day: Int): Int64;
 var
   Shifted, Era, YearOfEra, DayOfYear, DayOfEra: Int64;
@@ -712,7 +714,7 @@ begin
     if (Month < 1) or (Month > 12) or (Day < 1) or (Day > 31) then
       Exit(False);
     Moment := WholeToFloat(DaysFromCivil(Year, Month, Day) + UnixEpochDay);
-    { dopo la data, uno spazio o una T e poi l'ora }
+    { after the date, a space or a T and then the time }
     if Length(Text) > 11 then
     begin
       if not ParseClock(Text, 11, Fraction) then

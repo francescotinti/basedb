@@ -1,11 +1,11 @@
-{ Il collegamento a libsqlite3: le poche funzioni che servono, e due classi che trasformano i
-  codici d'errore in eccezioni col messaggio di SQLite.
+{ The binding to libsqlite3: the few functions needed, and two classes that turn error
+  codes into exceptions carrying SQLite's message.
 
-  Il compilatore aggiunge la libreria al programma da solo (external 'sqlite3'); la cerca col
-  nome senza versione (libsqlite3.so), che arriva col pacchetto di sviluppo di SQLite.
+  The compiler adds the library to the program by itself (external 'sqlite3'); it looks for it
+  under the unversioned name (libsqlite3.so), which comes with SQLite's development package.
 
-  Un testo passa a SQLite come puntatore ai suoi byte più la lunghezza, e SQLite se ne fa una
-  copia (SQLITE_TRANSIENT); un testo che torna si copia subito in una stringa nostra. }
+  A text is passed to SQLite as a pointer to its bytes plus the length, and SQLite makes its
+  own copy (SQLITE_TRANSIENT); a text coming back is copied at once into a string of ours. }
 unit basedb.sqlite;
 
 interface
@@ -14,7 +14,7 @@ uses
   SysUtils, StrUtils, DateUtils, Net.Sockets, basedb.driver;
 
 const
-  { i tipi con cui SQLite conserva un valore }
+  { the types SQLite stores a value as }
   SqliteInteger = 1;
   SqliteFloat = 2;
   SqliteText = 3;
@@ -27,23 +27,23 @@ type
   TSqliteConnection = class(TDbDriverConnection)
   private
     FHandle: Pointer;
-    { quando scade l'istruzione in corso, in millisecondi dall'epoca; 0 = mai }
+    { when the running statement expires, in milliseconds since the epoch; 0 = never }
     FDeadlineMs: Int64;
     FWatching: Boolean;
   public
-    { Apre il file, creandolo se manca. }
+    { Opens the file, creating it if missing. }
     constructor Create(const FileName: string);
     destructor Destroy; override;
     procedure Close; override;
-    { Una o più istruzioni senza parametri e senza righe da leggere. }
+    { One or more statements with no parameters and no rows to read. }
     procedure Exec(const Sql: string); override;
     function Prepare(const Sql: string): TDbDriverStatement; override;
-    { Il messaggio dell'ultimo errore su questa connessione. }
+    { The message of the last error on this connection. }
     function ErrorText: string;
     function Changes: Int; override;
     function LastRowId: Int64; override;
     procedure SetBusyTimeout(Milliseconds: Int);
-    { Da ora le istruzioni hanno questo tempo: oltre, SQLite le interrompe. }
+    { From now on statements have this much time: beyond it, SQLite interrupts them. }
     procedure SetDeadline(Milliseconds: Int64);
     property Handle: Pointer read FHandle;
   end;
@@ -54,24 +54,24 @@ type
     FHandle: Pointer;
     procedure Check(Code: Int32);
   public
-    { Prepara la prima istruzione del testo; un errore di SQL è una ESqlite. }
+    { Prepares the first statement of the text; an SQL error is an ESqlite. }
     constructor Create(Connection: TSqliteConnection; const Sql: string);
     destructor Destroy; override;
     procedure Finalize; override;
-    { La posizione del parametro :Name, senza badare a maiuscole e minuscole; 0 se non c'è. }
+    { The position of the :Name parameter, case-insensitive; 0 if there is none. }
     function ParamIndex(const Name: string): Int; override;
     procedure BindText(Index: Int; const Value: string); override;
     procedure BindInteger(Index: Int; Value: Int64); override;
     procedure BindFloat(Index: Int; Value: Float64); override;
     procedure BindBoolean(Index: Int; Value: Boolean); override;
     procedure BindNull(Index: Int); override;
-    { Un passo: vero se c'è una riga da leggere, falso se l'istruzione è finita. }
+    { One step: true if there is a row to read, false if the statement is finished. }
     function Step: Boolean; override;
     function ColumnCount: Int; override;
     function ColumnName(Column: Int): string; override;
-    { Il tipo dichiarato nella tabella, '' per un'espressione. }
+    { The type declared in the table, '' for an expression. }
     function ColumnDeclaredType(Column: Int): string; override;
-    { Il tipo del valore nella riga corrente: SqliteInteger … SqliteNull. }
+    { The type of the value in the current row: SqliteInteger … SqliteNull. }
     function ColumnType(Column: Int): Int; override;
     function ColumnText(Column: Int): string; override;
     function ColumnInteger(Column: Int): Int64; override;
@@ -89,7 +89,7 @@ const
   SqliteDone = 101;
   SqliteOpenReadWrite = 2;
   SqliteOpenCreate = 4;
-  { ogni quanti passi della macchina di SQLite si guarda l'orologio }
+  { how many steps of SQLite's virtual machine pass between looks at the clock }
   ProgressSteps = 1000;
 
 function sqlite3_open_v2(FileName: Pointer; out Handle: Pointer; Flags: Int32; Vfs: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_open_v2';
@@ -119,7 +119,7 @@ function sqlite3_column_int64(Statement: Pointer; Column: Int32): Int64; cdecl; 
 function sqlite3_column_double(Statement: Pointer; Column: Int32): Float64; cdecl; external 'sqlite3' name 'sqlite3_column_double';
 function strlen(Text: Pointer): Int64; cdecl; external name 'strlen';
 
-{ Un testo del C (che finisce con uno zero) in una stringa nostra; '' se il puntatore è nullo. }
+{ A C text (zero-terminated) into a string of ours; '' if the pointer is null. }
 function FromC(Text: Pointer): string;
 begin
   if Text = nil then
@@ -127,7 +127,7 @@ begin
   Result := BytesToString(Text, Int(strlen(Text)));
 end;
 
-{ Chiamata da SQLite ogni ProgressSteps passi: un valore diverso da zero interrompe l'istruzione. }
+{ Called by SQLite every ProgressSteps steps: a non-zero value interrupts the statement. }
 function DeadlinePassed(User: Pointer): Int32; cdecl;
 var
   Connection: TSqliteConnection;
@@ -155,7 +155,7 @@ begin
   Code := sqlite3_open_v2(Pointer(FileName), FHandle, SqliteOpenReadWrite or SqliteOpenCreate, nil);
   if Code <> SqliteOk then
   begin
-    { anche quando fallisce SQLite può dare una connessione, da cui leggere il messaggio e da chiudere }
+    { even when it fails SQLite may return a connection, to read the message from and to close }
     Problem := 'non si apre';
     if FHandle <> nil then
     begin
@@ -223,7 +223,7 @@ begin
   FDeadlineMs := InstantNow().ToUnixMillis() + Milliseconds;
   if not FWatching then
   begin
-    { la connessione vive più a lungo delle sue istruzioni: il puntatore nudo resta valido }
+    { the connection outlives its statements: the bare pointer stays valid }
     sqlite3_progress_handler(FHandle, ProgressSteps, @DeadlinePassed, Pointer(Self));
     FWatching := True;
   end;
@@ -255,7 +255,7 @@ procedure TSqliteStatement.Finalize;
 begin
   if FHandle = nil then
     Exit;
-  { se la connessione è già chiusa, SQLite ha tenuto in vita l'istruzione (close_v2): si libera qui }
+  { if the connection is already closed, SQLite kept the statement alive (close_v2): it is freed here }
   sqlite3_finalize(FHandle);
   FHandle := nil;
 end;
@@ -284,7 +284,7 @@ var
 begin
   if Value = '' then
   begin
-    { un testo vuoto non ha byte a cui puntare: se ne dà uno qualsiasi, con lunghezza zero }
+    { an empty text has no bytes to point to: any pointer is given, with length zero }
     Empty := ' ';
     Check(sqlite3_bind_text(FHandle, Int32(Index), Pointer(Empty), 0, Pointer(-1)));
   end

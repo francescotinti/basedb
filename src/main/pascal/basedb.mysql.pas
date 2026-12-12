@@ -1,18 +1,18 @@
-{ MySQL e MariaDB per le pagine: il collegamento a libmariadb (MariaDB Connector/C), che parla con
-  tutti e due.
+{ MySQL and MariaDB: the binding to libmariadb (MariaDB Connector/C), which talks
+  to both.
 
-  La libreria (libmariadb.so.3) si carica quando serve, con dlopen, come libpq in basedb.postgres.
+  The library (libmariadb.so.3) is loaded when needed, with dlopen, like libpq in basedb.postgres.
 
-  I valori viaggiano SOLO come parametri di un'istruzione preparata (mysql_stmt_*): il testo
-  dell'istruzione va al server con i «?» al posto dei :nome, e i valori partono a parte, in
-  binario. Non c'è un punto di questo file in cui un valore venga scritto dentro il testo
-  dell'SQL, e non va aggiunto: è la regola del progetto contro l'iniezione.
+  Values travel ONLY as parameters of a prepared statement (mysql_stmt_*): the statement text
+  goes to the server with «?» in place of the :name parameters, and the values are sent
+  separately, in binary. There is no place in this file where a value is written into the SQL
+  text, and none must be added: it is the project's rule against injection.
 
-  MYSQL_BIND e MYSQL_FIELD sono strutture del C: qui si compongono e si leggono in memoria, alle
-  posizioni che hanno su Linux a 64 bit (controllate su mariadb_stmt.h e mysql.h di MariaDB
-  Connector/C 3.4, insieme ai numeri delle opzioni e dei tipi). Le righe arrivano tutte insieme
-  (mysql_stmt_store_result), così più istruzioni possono restare aperte sulla stessa connessione;
-  ogni colonna è letta come testo, tranne i reali, letti come numeri a 64 bit. }
+  MYSQL_BIND and MYSQL_FIELD are C structures: here they are built and read in memory, at the
+  offsets they have on 64-bit Linux (checked against mariadb_stmt.h and mysql.h of MariaDB
+  Connector/C 3.4, together with the option and type numbers). Rows arrive all at once
+  (mysql_stmt_store_result), so several statements can stay open on the same connection;
+  every column is read as text, except reals, read as 64-bit numbers. }
 unit basedb.mysql;
 
 interface
@@ -31,8 +31,8 @@ type
     function Clean(const Message: string): string;
     function Problem: string;
   public
-    { Socket: il file di un socket Unix, o ''. TlsMode: 0 come fa la libreria, 1 obbligatoria,
-      2 obbligatoria controllando certificato e nome (con CaFile). }
+    { Socket: the file of a Unix socket, or ''. TlsMode: 0 whatever the library does, 1 required,
+      2 required with certificate and name verified (with CaFile). }
     constructor Create(const Host: string; Port: Int; const User, Password, Database, Socket: string; TlsMode: Int;
       const CaFile: string);
     procedure Close; override;
@@ -45,10 +45,10 @@ type
   TMyStatement = class(TDbDriverStatement)
   private
     FConnection: TMyConnection;
-    { l'istruzione con «?» al posto dei :nome }
+    { the statement with «?» in place of the :name parameters }
     FSql: string;
     FNames: TList<String>;
-    { per ogni «?», in ordine, il numero del suo nome }
+    { for each «?», in order, the number of its name }
     FOrder: TList<Int>;
     FKinds: TList<Int>;
     FTexts: TList<String>;
@@ -86,13 +86,13 @@ type
     function ColumnMomentShift(Column: Int): Float64; override;
   end;
 
-{ Carica libmariadb; un'eccezione che dice che cosa manca se non c'è. Va chiamata all'avvio,
-  quando il programma ha ancora un filo solo. }
+{ Loads libmariadb; raises an exception saying what is missing if it is not there. Must be
+  called at startup, while the program still has a single thread. }
 procedure MysqlLoad;
-{ L'istruzione con «?» al posto dei :nome; in Names i nomi diversi (in minuscolo), in Order, per
-  ogni «?», la posizione del suo nome in Names. }
+{ The statement with «?» in place of the :name parameters; Names gets the distinct names (in
+  lower case), Order gets, for each «?», the position of its name in Names. }
 function MysqlMarked(const Sql: string; Names: TList<String>; Order: TList<Int>): string;
-{ Il numero dell'errore di MySQL dentro il messaggio di questo motore; 0 se non c'è. }
+{ The MySQL error number inside this engine's message; 0 if there is none. }
 function MysqlErrorCode(const Message: string): Int;
 
 implementation
@@ -125,7 +125,7 @@ function c_strlen(Text: Pointer): Int64; external name 'strlen';
 const
   LibraryName = 'libmariadb.so.3';
   LoadNow = 2;
-  { MYSQL_BIND: 112 byte }
+  { MYSQL_BIND: 112 bytes }
   BindSize = 112;
   BindLength = 0;
   BindIsNull = 8;
@@ -168,7 +168,7 @@ const
   AttributeUpdateMaxLength = 0;
   FetchNoData = 100;
   ConnectTimeoutSeconds = 5;
-  { un valore convertito in testo dalla libreria (numero, data) sta sempre qui dentro }
+  { a value converted to text by the library (number, date) always fits in here }
   MinimumBuffer = 64;
   CodeMarker = ' (errore MySQL ';
   KindNull = 0;
@@ -259,7 +259,7 @@ begin
   Result := BytesToString(Text, Int(c_strlen(Text)));
 end;
 
-{ Una copia del testo che finisce con uno zero, da liberare con free. }
+{ A zero-terminated copy of the text, to be released with free. }
 function ToC(const Text: string): Pointer;
 begin
   Result := c_malloc(UInt64(Length(Text) + 1));
@@ -273,9 +273,9 @@ begin
   Result := Pointer(UInt64(Base) + UInt64(Offset));
 end;
 
-{ Valori scritti e letti in memoria. Passano tutti per una variabile locale: con l'indirizzo di
-  un parametro o di Result, in una funzione piccola, il compilatore (Blaise 0.17.0-SNAPSHOT) si ferma
-  compilando chi la chiama («address taken of promoted register»: README). }
+{ Values written and read in memory. They all go through a local variable: with the address of
+  a parameter or of Result, in a small function, the compiler (Blaise 0.17.0-SNAPSHOT) stops
+  while compiling the caller («address taken of promoted register»: README). }
 procedure PutPointer(Target: Pointer; Value: Pointer);
 var
   Slot: Pointer;
@@ -470,7 +470,7 @@ begin
   end
   else
   begin
-    { senza ca= non c'è nulla con cui controllare chi risponde }
+    { without ca= there is nothing to verify the responder against }
     PutInt64(Enabled, 0);
     mysql_options(FHandle, OptionVerifyServerCert, Enabled);
   end;
@@ -519,7 +519,7 @@ begin
   FHandle := nil;
 end;
 
-{ Solo istruzioni fisse scritte dal motore (BEGIN, COMMIT, SET…): mai un valore di una pagina. }
+{ Only fixed statements written by the engine (BEGIN, COMMIT, SET…): never a value supplied from outside. }
 procedure TMyConnection.Exec(const Sql: string);
 var
   Command, Rows: Pointer;
@@ -698,8 +698,8 @@ begin
     Finalize();
     raise EMysql.Create(Failure);
   end;
-  { i valori: una MYSQL_BIND per ogni «?», col suo tipo; il testo parte con la sua lunghezza,
-    così può contenere qualunque byte }
+  { the values: one MYSQL_BIND for each «?», with its type; text is sent with its length,
+    so it can contain any byte }
   Params := nil;
   ParamBuffers := TList<Pointer>.Create();
   if FOrder.Count > 0 then
@@ -720,7 +720,7 @@ begin
         PutInt32(At(Bind, BindBufferType), TypeString);
         PutPointer(At(Bind, BindBuffer), Value);
         PutInt64(At(Bind, BindBufferLength), Length(Text));
-        { la lunghezza: un numero a 64 bit a parte, a cui la struttura punta }
+        { the length: a separate 64-bit number, which the structure points to }
         Value := c_malloc(8);
         ParamBuffers.Add(Value);
         PutInt64(Value, Length(Text));
@@ -771,8 +771,8 @@ begin
   DescribeResult();
 end;
 
-{ Dopo l'esecuzione di una select: tutte le righe in memoria, poi un posto per ogni colonna
-  della riga corrente. La libreria dice quanto è lungo il valore più lungo di ogni colonna. }
+{ After a select is executed: all the rows in memory, then a slot for each column of the
+  current row. The library tells how long the longest value of each column is. }
 procedure TMyStatement.DescribeResult;
 var
   Flag, Field, Bind, Buffer: Pointer;
@@ -813,8 +813,9 @@ begin
     Decimals := GetInt32(At(Field, FieldDecimals));
     Display := GetInt64(At(Field, FieldLength));
     Longest := GetInt64(At(Field, FieldMaxLength));
-    { il nome con cui basedb.connection classifica la colonna come fa SQLdb con MySQL (mysqlconn.inc,
-      MySQLDataType): i decimali si leggono come reali, senza cifre dopo la virgola come interi }
+    { the name by which basedb.connection classifies the column the way SQLdb does with MySQL
+      (mysqlconn.inc, MySQLDataType): decimals are read as reals, or as integers when they have
+      no digits after the decimal point }
     Real := False;
     Declared := 'VARCHAR';
     if Kind = TypeLongLong then
@@ -945,7 +946,7 @@ begin
   if FColumnReal[Column] then
     Exit(DbFloatText(GetFloat(FBuffers[Column])));
   Result := BytesToString(FBuffers[Column], Int(GetInt64(At(FLengths, Column * 8))));
-  { di una data resta la parte che basedb.connection sa leggere; le frazioni sono in ColumnMomentShift }
+  { of a date, the part basedb.connection can read is kept; fractions are in ColumnMomentShift }
   Declared := FColumnTypes[Column];
   if (Declared = 'TIMESTAMP') and (Length(Result) > 19) then
     Result := Copy(Result, 0, 19)
@@ -974,7 +975,7 @@ begin
     Result := 0.0;
 end;
 
-{ «2026-12-09 18:30:15.250000»: la frazione dopo i secondi, in millisecondi come la tiene SQLdb. }
+{ «2026-12-09 18:30:15.250000»: the fraction after the seconds, in milliseconds as SQLdb keeps it. }
 function TMyStatement.ColumnMomentShift(Column: Int): Float64;
 var
   Text, Declared: string;

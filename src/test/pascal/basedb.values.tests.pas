@@ -1,4 +1,4 @@
-{ Numeri e momenti come testo. }
+{ Numbers and moments as text. }
 unit basedb.values.tests;
 
 interface

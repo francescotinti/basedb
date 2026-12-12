@@ -1,6 +1,6 @@
-{ Dove sta una base di dati, letto da un indirizzo: il file di SQLite, oppure
-  postgres://utente:parola@host:porta/base e mysql://… (o mariadb://…) con le opzioni
-  ?socket=/percorso, ?tls=require, ?tls=verify&ca=/file. }
+{ Where a database lives, read from an address: the SQLite file, or
+  postgres://user:password@host:port/database and mysql://… (or mariadb://…) with the options
+  ?socket=/path, ?tls=require, ?tls=verify&ca=/file. }
 unit basedb.target;
 
 interface
@@ -11,32 +11,32 @@ uses
 type
   TDbKind = (dkSqlite, dkPostgres, dkMysql);
 
-  { Cifratura della connessione: quella che la libreria client fa da sé; obbligatoria senza
-    controllo di chi risponde; obbligatoria controllando certificato e nome del server. }
+  { Connection encryption: whatever the client library does by itself; required without
+    verifying who responds; required with the server's certificate and name verified. }
   TDbTls = (dtDefault, dtRequire, dtVerify);
 
-  { Per SQLite conta solo Database (il file). }
+  { For SQLite only Database (the file) matters. }
   TDbTarget = class
   public
     Kind: TDbKind;
     Host, User, Password, Database: string;
-    { falso se l'indirizzo non porta la parola d'ordine (utente@host): chi chiama la mette
-      da dove la tiene, per esempio con DbEnvironment }
+    { false if the address carries no password (user@host): the caller supplies it
+      from wherever it is kept, for example with DbEnvironment }
     PasswordGiven: Boolean;
     Port: Int;
-    { socket Unix al posto della rete (PostgreSQL: la cartella; MySQL: il file) }
+    { Unix socket instead of the network (PostgreSQL: the directory; MySQL: the file) }
     Socket: string;
     Tls: TDbTls;
     CaFile: string;
   end;
 
-{ Vero per postgres://…, postgresql://…, mysql://… e mariadb://…: indirizzi di un server, non file. }
+{ True for postgres://…, postgresql://…, mysql://… and mariadb://…: server addresses, not files. }
 function DbIsUrl(const Target: string): Boolean;
-{ Legge un indirizzo; ciò che non è un indirizzo di server è il file di SQLite. Name serve solo
-  ai messaggi. Un indirizzo sbagliato è un'eccezione che non riporta la parola d'ordine. }
+{ Parses an address; whatever is not a server address is the SQLite file. Name is only used
+  in messages. A wrong address is an exception that does not reveal the password. }
 function DbParseTarget(const Name, Target: string): TDbTarget;
-{ Una variabile d'ambiente, '' se manca. Non GetEnvironmentVariable: in Blaise 0.17.0-SNAPSHOT non
-  rilascia il testo che restituisce. }
+{ An environment variable, '' if missing. Not GetEnvironmentVariable: in Blaise 0.17.0-SNAPSHOT
+  it does not release the text it returns. }
 function DbEnvironment(const Name: string): string;
 
 implementation
@@ -138,7 +138,7 @@ begin
     Result.Kind := dkPostgres
   else
     Result.Kind := dkMysql;
-  { l'ultima @ separa le credenziali: una parola d'ordine può contenerne, se scritta come %40 no }
+  { the last @ separates the credentials: a password may contain one, but not if written as %40 }
   Position := LastPosOf(64, Rest);
   if Position < 0 then
     raise Exception.Create('indirizzo della base ' + Name + ': manca utente@host');
@@ -158,7 +158,7 @@ begin
     raise Exception.Create('indirizzo della base ' + Name + ': manca il nome della base dopo host/');
   HostPort := Copy(Rest, 0, Position);
   Rest := TextFrom(Rest, Position + 1);
-  { opzioni dopo il nome della base: ?socket=…&tls=…&ca=… }
+  { options after the database name: ?socket=…&tls=…&ca=… }
   Position := Pos('?', Rest);
   if Position >= 0 then
   begin

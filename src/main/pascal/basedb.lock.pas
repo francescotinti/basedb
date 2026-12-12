@@ -1,12 +1,13 @@
-{ Un blocco per i dati condivisi fra più thread, sopra il mutex del sistema.
+{ A lock for data shared between several threads, on top of the system mutex.
 
-  Non si usa TFiberMutex della libreria: la sua attesa si fida di un solo risveglio, e un
-  risveglio arrivato in ritardo da un'altra attesa (Blaise 0.17.0-SNAPSHOT ne produce: vedi il README)
-  fa credere a due fibre di avere il blocco insieme. Qui chi aspetta ferma il suo thread, per il
-  tempo breve di un'operazione su un dizionario.
+  The library's TFiberMutex is not used: its wait trusts a single wake-up, and a wake-up
+  arriving late from another wait (Blaise 0.17.0-SNAPSHOT produces them: see the README)
+  makes two fibers believe they hold the lock at the same time. Here the waiter blocks its
+  thread, for the short time of an operation on a dictionary.
 
-  Regola: fra Lock e Unlock non si fa nulla che sospenda la fibra (rete, FiberSleep). Una fibra
-  sospesa riparte su un altro thread, e il mutex va rilasciato dal thread che l'ha preso. }
+  Rule: between Lock and Unlock nothing is done that suspends the fiber (network, FiberSleep).
+  A suspended fiber resumes on another thread, and the mutex must be released by the thread
+  that took it. }
 unit basedb.lock;
 
 interface
@@ -14,7 +15,7 @@ interface
 type
   TDbLock = class
   private
-    { lo spazio di un pthread_mutex_t: 40 byte su Linux x86_64, qui 64 }
+    { the space of a pthread_mutex_t: 40 bytes on Linux x86_64, here 64 }
     FMutex: array[0..7] of Int64;
   public
     constructor Create;

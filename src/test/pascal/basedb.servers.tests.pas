@@ -1,6 +1,7 @@
-{ Le stesse cose contro server veri, con BASEDB_TEST_PG, BASEDB_TEST_MYSQL (MariaDB) e
-  BASEDB_TEST_MYSQL8 (MySQL): indirizzi come postgres://utente:parola@host:porta/base. La base
-  viene sporcata con la tabella basedb_prova. Senza le variabili questi test non provano nulla. }
+{ The same things against real servers, with BASEDB_TEST_PG, BASEDB_TEST_MYSQL (MariaDB) and
+  BASEDB_TEST_MYSQL8 (MySQL): addresses like postgres://user:password@host:port/database. The
+  database is dirtied with the table basedb_prova. Without the variables these tests check
+  nothing. }
 unit basedb.servers.tests;
 
 interface
@@ -23,8 +24,8 @@ type
 implementation
 
 const
-  { apice, barra rovesciata prima dell'apice, virgolette, commento, più istruzioni: tutto deve
-    restare un valore }
+  { quote, backslash before the quote, double quotes, comment, several statements: everything
+    must stay a value }
   Hostile = 'Zoë 日本 😀 x'', 1); drop table basedb_prova; -- \'' " \';
   Greedy = 'a' + #92 + #39 + ' or 1=1 -- ' + #92;
 
@@ -78,7 +79,7 @@ begin
   Statement.BindText('nome', Greedy);
   Statement.BindNull('quanti');
   AssertEquals(Variable, 1, Statement.Execute());
-  { i valori ostili sono rimasti valori: due righe, la tabella c'è, e si ritrovano identici }
+  { the hostile values stayed values: two rows, the table is there, and they come back identical }
   AssertEquals(Variable, 2, CountRows(Connection));
   Statement := Connection.Prepare('select * from basedb_prova where nome = :nome');
   Statement.BindText('nome', Hostile);
@@ -97,12 +98,12 @@ begin
   AssertTrue(Variable, Statement.IntegerOf('id') = 2);
   AssertTrue(Variable, Statement.IsNullOf('quanti'));
   AssertTrue(Variable + ': il valore non ha allargato la ricerca', not Statement.Next());
-  { un valore che prova a chiudere il testo non trova nulla, invece di trovare tutto }
+  { a value that tries to close the text finds nothing, instead of finding everything }
   Statement := Connection.Prepare('select count(*) as quante from basedb_prova where nome = :nome');
   Statement.BindText('nome', 'x'' or ''1''=''1');
   AssertTrue(Variable, Statement.Next());
   AssertTrue(Variable, Statement.IntegerOf('quante') = 0);
-  { una scrittura mentre si scorrono le righe di una select sulla stessa connessione }
+  { a write while scrolling the rows of a select on the same connection }
   Statement := Connection.Prepare('select id from basedb_prova order by id');
   Rows := 0;
   while Statement.Next() do
@@ -114,12 +115,12 @@ begin
     Rows := Rows + 1;
   end;
   AssertEquals(Variable, 2, Rows);
-  { transazioni }
+  { transactions }
   Connection.BeginTransaction();
   Connection.Exec('delete from basedb_prova');
   Connection.Rollback();
   AssertEquals(Variable, 2, CountRows(Connection));
-  { una connessione sana si tiene da parte e si riprende, la stessa }
+  { a healthy connection is pooled and taken back, the same one }
   Pool := TDbPool.Create();
   AssertTrue(Variable, Pool.Take('server') = nil);
   Pool.Give(Connection);
@@ -127,7 +128,7 @@ begin
   Second := Pool.Take('SERVER');
   AssertTrue(Variable, Second = Connection);
   AssertEquals(Variable, 0, Pool.IdleCount());
-  { una transazione lasciata aperta si annulla quando la connessione torna da parte }
+  { a transaction left open is rolled back when the connection returns to the pool }
   Second.BeginTransaction();
   Second.Exec('delete from basedb_prova');
   Pool.Give(Second);
@@ -135,7 +136,7 @@ begin
   Connection := Pool.Take('server');
   AssertTrue(Variable, not Connection.InTransaction);
   AssertEquals(Variable, 2, CountRows(Connection));
-  { una chiave doppia: l'errore si riconosce, e la connessione su cui è fallita non si tiene }
+  { a duplicate key: the error is recognised, and the connection it failed on is not kept }
   Message := '';
   try
     Statement := Connection.Prepare('insert into basedb_prova (nome) values (:nome)');
@@ -153,7 +154,7 @@ begin
   Pool.Give(Connection);
   AssertEquals(Variable, 0, Pool.IdleCount());
   AssertTrue(Variable, Connection.Closed);
-  { MaxIdle = 0: nessun riuso }
+  { MaxIdle = 0: no reuse }
   Connection := OpenServer(Address);
   Connection.Exec('drop table basedb_prova');
   Pool.MaxIdle := 0;
@@ -162,7 +163,7 @@ begin
   AssertTrue(Variable, Connection.Closed);
 end;
 
-{ Un indirizzo che non risponde: l'errore non riporta la parola d'ordine. }
+{ An address that does not answer: the error does not reveal the password. }
 procedure TServersTests.Unreachable(const Address: string);
 var
   Message: string;
@@ -187,8 +188,8 @@ begin
   Unreachable('postgres://ada:parola-molto-segreta@127.0.0.1:1/base');
 end;
 
-{ Il server chiude la connessione mentre è tenuta da parte: fallisce il primo uso di quella
-  ripresa, e le altre con lo stesso nome si buttano. }
+{ The server closes the connection while it is pooled: the first use of the reused one
+  fails, and the others with the same name are discarded. }
 procedure TServersTests.PostgresDroppedConnection;
 var
   Address, Message: string;
@@ -222,7 +223,7 @@ begin
   AssertEquals('le altre tenute da parte sono state buttate', 0, Pool.IdleCount());
   Pool.Give(First);
   AssertEquals(0, Pool.IdleCount());
-  { una connessione nuova, usata con successo, non butta le altre se poi fallisce }
+  { a new connection, used successfully, does not discard the others if it then fails }
   First := OpenServer(Address);
   Second := OpenServer(Address);
   Pool.Give(Second);

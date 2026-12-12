@@ -1,23 +1,23 @@
 # basedb
 
-Accesso alle basi di dati per programmi scritti in [Blaise](https://github.com/graemeg/blaise):
-SQLite, PostgreSQL, MySQL e MariaDB dietro le stesse classi. Non è una libreria ufficiale di Blaise.
+Database access for programs written in [Blaise](https://github.com/graemeg/blaise):
+SQLite, PostgreSQL, MySQL and MariaDB behind the same classes. It is not an official Blaise library.
 
-Nasce dai driver di [Pascal Server Pages](https://github.com/) portati fuori dal motore delle pagine.
-Licenza MIT. Solo Linux x86-64.
+It grew out of the drivers of [Pascal Server Pages](https://github.com/francescotinti/pascal-server-pages), moved out of the page engine.
+MIT licence. Linux x86-64 only.
 
-## Che cosa c'è
+## What is in it
 
-| Unità | Contenuto |
+| Unit | Contents |
 |---|---|
 | `basedb.connection` | `TDbConnection`, `TDbStatement`, `TDbPool`, `EDbError`, `EDbUsage` |
-| `basedb.target` | `TDbTarget` e `DbParseTarget`: l'indirizzo di una base |
-| `basedb.values` | reali e momenti come testo (`DbFloatText`, `DbParseFloat`, `DbParseIsoMoment`) |
-| `basedb.driver` | l'interfaccia che ogni motore realizza |
-| `basedb.sqlite`, `basedb.postgres`, `basedb.mysql` | i tre motori |
-| `basedb.lock` | un blocco sopra il mutex del sistema |
+| `basedb.target` | `TDbTarget` and `DbParseTarget`: the address of a database |
+| `basedb.values` | reals and moments as text (`DbFloatText`, `DbParseFloat`, `DbParseIsoMoment`) |
+| `basedb.driver` | the interface every engine implements |
+| `basedb.sqlite`, `basedb.postgres`, `basedb.mysql` | the three engines |
+| `basedb.lock` | a lock on top of the system mutex |
 
-## Uso
+## Usage
 
 ```pascal
 uses
@@ -29,7 +29,7 @@ var
   Statement: TDbStatement;
 begin
   Target := DbParseTarget('negozio', 'postgres://ada:parola@127.0.0.1:5432/negozio');
-  DbLoadDriver(Target.Kind);   { all'avvio, con un thread solo }
+  DbLoadDriver(Target.Kind);   { at startup, with a single thread }
   Connection := TDbConnection.Create('negozio', Target, DbDefaultStatementTimeoutMs, DbDefaultBusyTimeoutMs);
   Statement := Connection.Prepare('select id, nome from prodotti where prezzo < :tetto');
   Statement.BindFloat('tetto', 20.0);
@@ -39,37 +39,37 @@ begin
 end.
 ```
 
-- **Indirizzi**: un file per SQLite; `postgres://utente:parola@host:porta/base`; `mysql://…` o
-  `mariadb://…`. Opzioni: `?socket=/percorso`, `?tls=require`, `?tls=verify&ca=/file`. Se l'indirizzo
-  non porta la parola d'ordine, `PasswordGiven` è falso e la mette chi chiama.
-- **Valori**: solo come parametri `:nome` (`BindText`, `BindInteger`, `BindFloat`, `BindBoolean`,
-  `BindNull`), mai dentro il testo dell'SQL.
-- **Righe**: `while Statement.Next() do`; colonne per posizione (da 0) o per nome.
-- **Transazioni**: `BeginTransaction`, `Commit`, `Rollback`; `Close` annulla quella rimasta aperta.
-- **Errori**: `EDbError` viene dalla base, `EDbUsage` dall'uso sbagliato delle classi. Su PostgreSQL
-  `PgSqlState(E.Message)` dà lo stato SQL, su MySQL `MysqlErrorCode(E.Message)` il numero.
-- **Connessioni tenute da parte**: `TDbPool.Take` e `Give`, per nome; quelle di SQLite non si tengono.
-- **Tempo massimo di un'istruzione**: lo fa rispettare il server; su SQLite la libreria.
+- **Addresses**: a file for SQLite; `postgres://user:password@host:port/database`; `mysql://…` or
+  `mariadb://…`. Options: `?socket=/path`, `?tls=require`, `?tls=verify&ca=/file`. If the address
+  carries no password, `PasswordGiven` is false and the caller supplies it.
+- **Values**: only as `:name` parameters (`BindText`, `BindInteger`, `BindFloat`, `BindBoolean`,
+  `BindNull`), never inside the SQL text.
+- **Rows**: `while Statement.Next() do`; columns by position (from 0) or by name.
+- **Transactions**: `BeginTransaction`, `Commit`, `Rollback`; `Close` rolls back one left open.
+- **Errors**: `EDbError` comes from the database, `EDbUsage` from misuse of the classes. On PostgreSQL
+  `PgSqlState(E.Message)` gives the SQL state, on MySQL `MysqlErrorCode(E.Message)` the error number.
+- **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept.
+- **Statement timeout**: enforced by the server; on SQLite by the library.
 
-## Che cosa serve
+## Requirements
 
-- Per compilare: Blaise, PasBuild e il pacchetto di sviluppo di SQLite (`sqlite-devel`, `libsqlite3-dev`).
-- Per PostgreSQL e MySQL, solo quando si usano: `libpq.so.5` e `libmariadb.so.3`, caricate con `dlopen`.
+- To build: Blaise, PasBuild and SQLite's development package (`sqlite-devel`, `libsqlite3-dev`).
+- For PostgreSQL and MySQL, only when they are used: `libpq.so.5` and `libmariadb.so.3`, loaded with `dlopen`.
 
-## Compilare e provare
+## Building and testing
 
-    PASBUILD=/percorso/pasbuild BLAISE=/percorso/blaise ./build.sh          # test
+    PASBUILD=/path/to/pasbuild BLAISE=/path/to/blaise ./build.sh          # test
     PASBUILD=… BLAISE=… ./build.sh install                                   # in ~/.pasbuild/repository
 
-Senza altro i test provano SQLite. Per i server veri (la base viene sporcata con la tabella
-`basedb_prova`):
+With nothing else set, the tests exercise SQLite. For real servers (the database is dirtied with the
+`basedb_prova` table):
 
-    export BASEDB_TEST_PG=postgres://utente:parola@127.0.0.1:5432/prova
-    export BASEDB_TEST_MYSQL=mysql://utente:parola@127.0.0.1:3306/prova      # MariaDB
-    export BASEDB_TEST_MYSQL8=mysql://utente:parola@127.0.0.1:3307/prova     # MySQL
+    export BASEDB_TEST_PG=postgres://user:password@127.0.0.1:5432/test
+    export BASEDB_TEST_MYSQL=mysql://user:password@127.0.0.1:3306/test       # MariaDB
+    export BASEDB_TEST_MYSQL8=mysql://user:password@127.0.0.1:3307/test      # MySQL
 
-## Limiti noti
+## Known limitations
 
-- I messaggi d'errore della libreria sono in italiano.
-- Blob: si leggono come testo, non c'è un `BindBlob`.
-- Fra `Lock` e `Unlock` di `TDbLock` non si fa nulla che sospenda la fibra.
+- The library's error messages are in Italian (for now).
+- Blobs: they are read as text; there is no `BindBlob`.
+- Between `Lock` and `Unlock` of a `TDbLock` nothing must be done that suspends the fiber.
