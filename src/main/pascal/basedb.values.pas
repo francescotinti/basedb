@@ -8,7 +8,7 @@ unit basedb.values;
 interface
 
 uses
-  SysUtils, StrUtils, Generics.Collections;
+  SysUtils, StrUtils, Generics.Collections, DateUtils;
 
 type
   { The decimal digits of a positive number: it equals 0.c1c2c3… × 10^DotPos. }
@@ -31,6 +31,15 @@ function DbParseFloat(const Text: string; out Number: Float64): Boolean;
 { A text 'YYYY-MM-DD', 'YYYY-MM-DD hh:mm[:ss]' or 'hh:mm[:ss]' as days since 30 December 1899,
   with the time in the fractional part; false if it is not written that way. }
 function DbParseIsoMoment(const Text: string; out Moment: Float64): Boolean;
+{ The same texts as the records of Blaise's DateUtils, with no real numbers in between. HasDate and
+  HasTime say which parts were written: the missing one is left at zero. A fraction of a second
+  after the seconds is read up to the nanosecond. False if the text is not written that way. }
+function DbParseIsoDateTime(const Text: string; out Value: TDateTime; out HasDate, HasTime: Boolean): Boolean;
+{ How a date, a time and both are sent to a database: 'YYYY-MM-DD', 'hh:mm:ss' (with the
+  microseconds after a point when there are any), 'YYYY-MM-DD hh:mm:ss'. }
+function DbDateText(const Value: TDate): string;
+function DbTimeText(const Value: TTime): string;
+function DbDateTimeText(const Value: TDateTime): string;
 
 implementation
 
@@ -724,6 +733,105 @@ begin
     Exit(True);
   end;
   Result := ParseClock(Text, 0, Moment);
+end;
+
+function ParseClockParts(const Text: string; Start: Int; out Value: TTime): Boolean;
+var
+  Hour, Minute, Second, Nanos, Position, Digits: Int;
+begin
+  Value := MakeTime(0, 0, 0);
+  Second := 0;
+  Nanos := 0;
+  if not DigitsAt(Text, Start, 2, Hour) or (Start + 2 >= Length(Text)) or (Text[Start + 2] <> 58)
+    or not DigitsAt(Text, Start + 3, 2, Minute) then
+    Exit(False);
+  if (Start + 5 < Length(Text)) and (Text[Start + 5] = 58) then
+  begin
+    if not DigitsAt(Text, Start + 6, 2, Second) then
+      Exit(False);
+    Position := Start + 8;
+    if (Position < Length(Text)) and (Text[Position] = 46) then
+    begin
+      Position := Position + 1;
+      Digits := 0;
+      while (Position < Length(Text)) and (Text[Position] >= 48) and (Text[Position] <= 57) do
+      begin
+        if Digits < 9 then
+        begin
+          Nanos := Nanos * 10 + (Text[Position] - 48);
+          Digits := Digits + 1;
+        end;
+        Position := Position + 1;
+      end;
+      while Digits < 9 do
+      begin
+        Nanos := Nanos * 10;
+        Digits := Digits + 1;
+      end;
+    end;
+  end;
+  if (Hour > 23) or (Minute > 59) or (Second > 59) then
+    Exit(False);
+  Value := MakeTimeNano(Hour, Minute, Second, Nanos);
+  Result := True;
+end;
+
+function DbParseIsoDateTime(const Text: string; out Value: TDateTime; out HasDate, HasTime: Boolean): Boolean;
+var
+  Year, Month, Day: Int;
+  Clock: TTime;
+begin
+  Value := MakeDateTime(MakeDate(0, 0, 0), MakeTime(0, 0, 0));
+  HasDate := False;
+  HasTime := False;
+  if (Length(Text) >= 10) and (Text[4] = 45) and (Text[7] = 45) then
+  begin
+    if not DigitsAt(Text, 0, 4, Year) or not DigitsAt(Text, 5, 2, Month) or not DigitsAt(Text, 8, 2, Day) then
+      Exit(False);
+    if (Month < 1) or (Month > 12) or (Day < 1) or (Day > 31) then
+      Exit(False);
+    Value.Date := MakeDate(Year, Month, Day);
+    HasDate := True;
+    { after the date, a space or a T and then the time }
+    if Length(Text) > 11 then
+    begin
+      if not ParseClockParts(Text, 11, Clock) then
+        Exit(False);
+      Value.Time := Clock;
+      HasTime := True;
+    end;
+    Exit(True);
+  end;
+  Result := ParseClockParts(Text, 0, Clock);
+  if Result then
+  begin
+    Value.Time := Clock;
+    HasTime := True;
+  end;
+end;
+
+function DbDateText(const Value: TDate): string;
+begin
+  Result := Value.ToString();
+end;
+
+function DbTimeText(const Value: TTime): string;
+var
+  Micros: string;
+begin
+  Result := Value.ToString();
+  if Value.Nanosecond <> 0 then
+  begin
+    Micros := IntToStr(Value.Nanosecond div 1000);
+    while Length(Micros) < 6 do
+      Micros := '0' + Micros;
+    Result := Result + '.' + Micros;
+  end;
+end;
+
+function DbDateTimeText(const Value: TDateTime): string;
+begin
+  Result := DbDateText(Value.Date) + ' ' + DbTimeText(Value.Time);
 end;
 
 end.

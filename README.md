@@ -12,7 +12,7 @@ MIT licence. Linux x86-64 only.
 |---|---|
 | `basedb.connection` | `TDbConnection`, `TDbStatement`, `TDbPool`, `EDbError`, `EDbUsage` |
 | `basedb.target` | `TDbTarget` and `DbParseTarget`: the address of a database |
-| `basedb.values` | reals and moments as text (`DbFloatText`, `DbParseFloat`, `DbParseIsoMoment`) |
+| `basedb.values` | reals and moments as text (`DbFloatText`, `DbParseFloat`, `DbParseIsoMoment`, `DbParseIsoDateTime`) |
 | `basedb.driver` | the interface every engine implements |
 | `basedb.sqlite`, `basedb.postgres`, `basedb.mysql` | the three engines |
 | `basedb.lock` | a lock on top of the system mutex |
@@ -38,6 +38,11 @@ begin
   Connection.Close();
 end.
 ```
+
+Dates are the records of Blaise's `DateUtils`: `BindDate`, `BindTime` and `BindDateTime` send a `TDate`, a
+`TTime` and a `TDateTime` (PostgreSQL receives them with their type, so the SQL needs no cast), and
+`AsDate`, `AsTime`, `AsDateTime` (`DateOf`, `TimeOf`, `DateTimeOf` by column name) read them back as
+integers, whatever the year. `AsMoment` still gives the same value as a real number of days.
 
 - **Addresses**: a file for SQLite; `postgres://user:password@host:port/database`; `mysql://…` or
   `mariadb://…`. Options: `?socket=/path`, `?tls=require`, `?tls=verify&ca=/file`. If the address

@@ -17,6 +17,10 @@ const
   DriverText = 3;
   DriverBlob = 4;
   DriverNull = 5;
+  { What BindMoment carries: a date, a time of day, or both. }
+  DriverMomentDate = 1;
+  DriverMomentTime = 2;
+  DriverMomentDateTime = 3;
 
 type
   { A client library (libpq, libmariadb) that cannot be used: it does not load, or it lacks a
@@ -38,6 +42,10 @@ type
     { A boolean: for SQLite it is 0 or 1, an engine with real types may want it declared. }
     procedure BindBoolean(Index: Int; Value: Boolean); virtual; abstract;
     procedure BindNull(Index: Int); virtual; abstract;
+    { A date ('YYYY-MM-DD'), a time ('hh:mm:ss') or both ('YYYY-MM-DD hh:mm:ss'), already written
+      as ISO text; Kind is DriverMomentDate, DriverMomentTime or DriverMomentDateTime. Bound as
+      text unless the engine has real types and wants them declared. }
+    procedure BindMoment(Index: Int; Kind: Int; const IsoText: string); virtual;
     { One step: true if there is a row to read, false if the statement is finished. }
     function Step: Boolean; virtual; abstract;
     function ColumnCount: Int; virtual; abstract;
@@ -79,6 +87,11 @@ begin
   LibraryName := ALibraryName;
   Packages := APackages;
   MissingFunction := AMissingFunction;
+end;
+
+procedure TDbDriverStatement.BindMoment(Index: Int; Kind: Int; const IsoText: string);
+begin
+  BindText(Index, IsoText);
 end;
 
 function TDbDriverStatement.ColumnMomentShift(Column: Int): Float64;

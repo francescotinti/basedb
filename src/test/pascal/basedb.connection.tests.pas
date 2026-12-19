@@ -5,7 +5,7 @@ unit basedb.connection.tests;
 interface
 
 uses
-  blaise.testing, SysUtils, StrUtils, IO.Files, basedb.values, basedb.driver, basedb.target, basedb.connection;
+  blaise.testing, SysUtils, StrUtils, IO.Files, DateUtils, basedb.values, basedb.driver, basedb.target, basedb.connection;
 
 type
   TConnectionTests = class(TTestCase)
@@ -95,6 +95,9 @@ procedure TConnectionTests.ValuesKeepTheirType;
 var
   Statement: TDbStatement;
   Moment: Float64;
+  Day: TDate;
+  Clock: TTime;
+  Whole: TDateTime;
 begin
   Fill();
   Statement := FConnection.Prepare('select * from t where id = :id');
@@ -116,6 +119,31 @@ begin
   AssertTrue(Statement.AsMoment(Statement.ColumnIndex('day'), Moment));
   AssertEquals('46365', DbFloatText(Moment));
   AssertTrue('a text is not a moment', not Statement.AsMoment(Statement.ColumnIndex('untyped'), Moment));
+  AssertEquals('2026-12-09T08:30:00', Statement.DateTimeOf('moment').ToString());
+  AssertEquals('2026-12-09', Statement.DateOf('moment').ToString());
+  AssertEquals('08:30:00', Statement.TimeOf('moment').ToString());
+  AssertEquals('2026-12-09', Statement.DateOf('day').ToString());
+  AssertTrue('a day alone is that day at midnight', Statement.AsDateTime(Statement.ColumnIndex('day'), Whole));
+  AssertEquals('2026-12-09T00:00:00', Whole.ToString());
+  AssertTrue('a day has no time', not Statement.AsTime(Statement.ColumnIndex('day'), Clock));
+  AssertTrue('a text is not a date', not Statement.AsDate(Statement.ColumnIndex('untyped'), Day));
+  AssertTrue(not Statement.Next());
+  { the records go in as parameters and come back the same }
+  Statement := FConnection.Prepare('update t set moment = :moment, day = :day, untyped = :clock where id = :id');
+  Statement.BindDateTime('moment', MakeDateTime(MakeDate(1800, 6, 15), MakeTimeNano(23, 59, 58, 250000000)));
+  Statement.BindDate('day', MakeDate(9999, 12, 31));
+  Statement.BindTime('clock', MakeTime(6, 5, 4));
+  Statement.BindInteger('id', 1);
+  AssertEquals(1, Statement.Execute());
+  Statement := FConnection.Prepare('select moment, day, untyped from t where day >= :day');
+  Statement.BindDate('day', MakeDate(9999, 12, 31));
+  AssertTrue(Statement.Next());
+  AssertEquals('1800-06-15 23:59:58.250000', Statement.TextOf('moment'));
+  Whole := Statement.DateTimeOf('moment');
+  AssertEquals('1800-06-15T23:59:58', Whole.ToString());
+  AssertEquals(250000000, Whole.Time.Nanosecond);
+  AssertEquals('9999-12-31', Statement.DateOf('day').ToString());
+  AssertEquals('06:05:04', Statement.TimeOf('untyped').ToString());
   AssertTrue(not Statement.Next());
 end;
 

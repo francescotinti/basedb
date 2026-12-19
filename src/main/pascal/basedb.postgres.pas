@@ -64,6 +64,7 @@ type
     procedure BindFloat(Index: Int; Value: Float64); override;
     procedure BindBoolean(Index: Int; Value: Boolean); override;
     procedure BindNull(Index: Int); override;
+    procedure BindMoment(Index: Int; Kind: Int; const IsoText: string); override;
     function Step: Boolean; override;
     function ColumnCount: Int; override;
     function ColumnName(Column: Int): string; override;
@@ -523,6 +524,18 @@ begin
     FValues.SetItem(Index - 1, '0');
   FNulls.SetItem(Index - 1, False);
   FTypes.SetItem(Index - 1, OidInt4);
+end;
+
+{ Declared with its type, so that it fits a date column and compares with one without a cast in the SQL. }
+procedure TPgStatement.BindMoment(Index: Int; Kind: Int; const IsoText: string);
+begin
+  BindText(Index, IsoText);
+  case Kind of
+    DriverMomentDate: FTypes.SetItem(Index - 1, OidDate);
+    DriverMomentTime: FTypes.SetItem(Index - 1, OidTime);
+  else
+    FTypes.SetItem(Index - 1, OidTimestamp);
+  end;
 end;
 
 procedure TPgStatement.BindNull(Index: Int);

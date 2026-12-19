@@ -98,6 +98,7 @@ type
     procedure NeedStarted;
     procedure NeedRow;
     function IndexOf(const ParamName: string): Int;
+    function ReadMoment(Column: Int; out Value: TDateTime; out HasDate, HasTime: Boolean): Boolean;
     procedure Step;
   public
     constructor Create(Connection: TDbConnection; const Sql: string);
@@ -107,6 +108,11 @@ type
     procedure BindFloat(const ParamName: string; Value: Float64);
     procedure BindBoolean(const ParamName: string; Value: Boolean);
     procedure BindNull(const ParamName: string);
+    { The dates of Blaise's DateUtils. PostgreSQL receives them with their type, so the SQL needs no
+      cast; SQLite and MySQL as ISO text. }
+    procedure BindDate(const ParamName: string; const Value: TDate);
+    procedure BindTime(const ParamName: string; const Value: TTime);
+    procedure BindDateTime(const ParamName: string; const Value: TDateTime);
     { Executes a statement that returns no rows and closes it; returns the rows affected. }
     function Execute: Int;
     { Moves to the next row; the first call executes the statement. False when the
@@ -128,11 +134,22 @@ type
     { A date, a time or both as days since 30 December 1899; false if the value
       is not written as a moment. }
     function AsMoment(Column: Int; out Moment: Float64): Boolean;
+    { The same value as records of Blaise's DateUtils, read as integers: false if the value is not
+      written as a moment or lacks that part (AsDate of a time, AsTime of a date). AsDateTime of
+      a date alone is that day at midnight. A timestamp with a time zone is given in universal
+      time, fractions of a second are kept. }
+    function AsDate(Column: Int; out Value: TDate): Boolean;
+    function AsTime(Column: Int; out Value: TTime): Boolean;
+    function AsDateTime(Column: Int; out Value: TDateTime): Boolean;
     { The same reads by column name; a name that does not exist is an EDbUsage. }
     function IsNullOf(const ColumnName: string): Boolean;
     function TextOf(const ColumnName: string): string;
     function IntegerOf(const ColumnName: string): Int64;
     function FloatOf(const ColumnName: string): Float64;
+    { A value that is not a date (or is null) is an EDbUsage: ask IsNullOf first. }
+    function DateOf(const ColumnName: string): TDate;
+    function TimeOf(const ColumnName: string): TTime;
+    function DateTimeOf(const ColumnName: string): TDateTime;
     procedure Close;
     function IsOpen: Boolean;
   end;
@@ -533,6 +550,21 @@ begin
   FStatement.BindBoolean(IndexOf(ParamName), Value);
 end;
 
+procedure TDbStatement.BindDate(const ParamName: string; const Value: TDate);
+begin
+  FStatement.BindMoment(IndexOf(ParamName), DriverMomentDate, DbDateText(Value));
+end;
+
+procedure TDbStatement.BindTime(const ParamName: string; const Value: TTime);
+begin
+  FStatement.BindMoment(IndexOf(ParamName), DriverMomentTime, DbTimeText(Value));
+end;
+
+procedure TDbStatement.BindDateTime(const ParamName: string; const Value: TDateTime);
+begin
+  FStatement.BindMoment(IndexOf(ParamName), DriverMomentDateTime, DbDateTimeText(Value));
+end;
+
 procedure TDbStatement.BindNull(const ParamName: string);
 begin
   FStatement.BindNull(IndexOf(ParamName));
@@ -645,6 +677,57 @@ begin
     Moment := Moment + FStatement.ColumnMomentShift(Column);
 end;
 
+{ The text of the column gives date and time down to the seconds; what the engine keeps apart
+  (fractions of a second, the offset of a time zone) is added through an instant, which only
+  holds the years from 1678 to 2262: a value with neither is read as it is, whatever the year. }
+function TDbStatement.ReadMoment(Column: Int; out Value: TDateTime; out HasDate, HasTime: Boolean): Boolean;
+var
+  Shift: Float64;
+  Base: TDate;
+  Moved: TDateTime;
+begin
+  NeedRow();
+  Result := DbParseIsoDateTime(FStatement.ColumnText(Column), Value, HasDate, HasTime);
+  if not Result then
+    Exit;
+  Shift := FStatement.ColumnMomentShift(Column);
+  if Shift = 0.0 then
+    Exit;
+  Base := Value.Date;
+  if not HasDate then
+    Base := MakeDate(1970, 1, 1);
+  Moved := MakeInstantUtc(Base, Value.Time).AddDuration(MakeDurationNanos(Round(Shift * 86400000000000.0))).ToUtcDateTime();
+  if HasDate then
+    Value := Moved
+  else
+    Value.Time := Moved.Time;
+end;
+
+function TDbStatement.AsDate(Column: Int; out Value: TDate): Boolean;
+var
+  Whole: TDateTime;
+  HasDate, HasTime: Boolean;
+begin
+  Result := ReadMoment(Column, Whole, HasDate, HasTime) and HasDate;
+  Value := Whole.Date;
+end;
+
+function TDbStatement.AsTime(Column: Int; out Value: TTime): Boolean;
+var
+  Whole: TDateTime;
+  HasDate, HasTime: Boolean;
+begin
+  Result := ReadMoment(Column, Whole, HasDate, HasTime) and HasTime;
+  Value := Whole.Time;
+end;
+
+function TDbStatement.AsDateTime(Column: Int; out Value: TDateTime): Boolean;
+var
+  HasDate, HasTime: Boolean;
+begin
+  Result := ReadMoment(Column, Value, HasDate, HasTime) and HasDate;
+end;
+
 function NamedColumn(Statement: TDbStatement; const ColumnName: string): Int;
 begin
   Result := Statement.ColumnIndex(ColumnName);
@@ -670,6 +753,24 @@ end;
 function TDbStatement.FloatOf(const ColumnName: string): Float64;
 begin
   Result := AsFloat(NamedColumn(Self, ColumnName));
+end;
+
+function TDbStatement.DateOf(const ColumnName: string): TDate;
+begin
+  if not AsDate(NamedColumn(Self, ColumnName), Result) then
+    raise EDbUsage.Create('the value of column "' + ColumnName + '" is not a date');
+end;
+
+function TDbStatement.TimeOf(const ColumnName: string): TTime;
+begin
+  if not AsTime(NamedColumn(Self, ColumnName), Result) then
+    raise EDbUsage.Create('the value of column "' + ColumnName + '" is not a time');
+end;
+
+function TDbStatement.DateTimeOf(const ColumnName: string): TDateTime;
+begin
+  if not AsDateTime(NamedColumn(Self, ColumnName), Result) then
+    raise EDbUsage.Create('the value of column "' + ColumnName + '" is not a date and time');
 end;
 
 { ---------- TDbPool ---------- }

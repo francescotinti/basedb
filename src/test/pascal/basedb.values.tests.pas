@@ -4,7 +4,7 @@ unit basedb.values.tests;
 interface
 
 uses
-  blaise.testing, SysUtils, basedb.values;
+  blaise.testing, SysUtils, DateUtils, basedb.values;
 
 type
   TValuesTests = class(TTestCase)
@@ -13,6 +13,7 @@ type
     procedure IntegersFromText;
     procedure FloatsFromText;
     procedure IsoMoments;
+    procedure IsoDateTimes;
   end;
 
 implementation
@@ -56,6 +57,35 @@ begin
   AssertTrue(not DbParseFloat('', Number));
   AssertTrue(not DbParseFloat('one', Number));
   AssertTrue(not DbParseFloat('1,5', Number));
+end;
+
+procedure TValuesTests.IsoDateTimes;
+var
+  Value: TDateTime;
+  HasDate, HasTime: Boolean;
+begin
+  AssertTrue(DbParseIsoDateTime('2026-12-09', Value, HasDate, HasTime));
+  AssertTrue(HasDate and not HasTime);
+  AssertEquals('2026-12-09T00:00:00', Value.ToString());
+  AssertTrue(DbParseIsoDateTime('2026-12-09 08:30:15', Value, HasDate, HasTime));
+  AssertTrue(HasDate and HasTime);
+  AssertEquals('2026-12-09T08:30:15', Value.ToString());
+  AssertTrue(DbParseIsoDateTime('2024-02-29T12:00', Value, HasDate, HasTime));
+  AssertEquals('2024-02-29T12:00:00', Value.ToString());
+  AssertTrue(DbParseIsoDateTime('06:00:00.25', Value, HasDate, HasTime));
+  AssertTrue(HasTime and not HasDate);
+  AssertEquals('06:00:00.250000000', Value.Time.ToStringNano());
+  AssertTrue('a year far from today is read as it is', DbParseIsoDateTime('9999-12-31 23:59:59', Value, HasDate, HasTime));
+  AssertEquals('9999-12-31T23:59:59', Value.ToString());
+  AssertTrue(DbParseIsoDateTime('0001-01-01', Value, HasDate, HasTime));
+  AssertEquals(1, Value.Date.Year);
+  AssertTrue(not DbParseIsoDateTime('yesterday', Value, HasDate, HasTime));
+  AssertTrue(not DbParseIsoDateTime('2026-13-01', Value, HasDate, HasTime));
+  AssertTrue(not DbParseIsoDateTime('2026-12-09 25:00', Value, HasDate, HasTime));
+  AssertEquals('2026-12-09', DbDateText(MakeDate(2026, 12, 9)));
+  AssertEquals('08:30:15', DbTimeText(MakeTime(8, 30, 15)));
+  AssertEquals('08:30:15.250000', DbTimeText(MakeTimeNano(8, 30, 15, 250000000)));
+  AssertEquals('2026-12-09 08:30:15', DbDateTimeText(MakeDateTime(MakeDate(2026, 12, 9), MakeTime(8, 30, 15))));
 end;
 
 procedure TValuesTests.IsoMoments;

@@ -7,7 +7,7 @@ unit basedb.servers.tests;
 interface
 
 uses
-  blaise.testing, SysUtils, StrUtils, basedb.values, basedb.target, basedb.postgres, basedb.mysql, basedb.connection;
+  blaise.testing, SysUtils, StrUtils, DateUtils, basedb.values, basedb.target, basedb.postgres, basedb.mysql, basedb.connection;
 
 type
   TServersTests = class(TTestCase)
@@ -56,6 +56,7 @@ var
   Statement, Writing: TDbStatement;
   Pool: TDbPool;
   Moment: Float64;
+  Whole: TDateTime;
   Rows: Int;
 begin
   Address := DbEnvironment(Variable);
@@ -92,6 +93,7 @@ begin
   AssertTrue(Variable, Statement.FloatOf('ratio') = 0.1 + 0.2);
   AssertTrue(Variable, Statement.AsMoment(Statement.ColumnIndex('moment'), Moment));
   AssertEquals(Variable, '46365.7710069444', DbFloatText(Moment));
+  AssertEquals(Variable, '2026-12-09T18:30:15', Statement.DateTimeOf('moment').ToString());
   AssertTrue(Variable, not Statement.Next());
   Statement := Connection.Prepare('select id, quantity from basedb_test where name = :name');
   Statement.BindText('name', Greedy);
@@ -99,6 +101,29 @@ begin
   AssertTrue(Variable, Statement.IntegerOf('id') = 2);
   AssertTrue(Variable, Statement.IsNullOf('quantity'));
   AssertTrue(Variable + ': the value did not widen the search', not Statement.Next());
+  { the dates of DateUtils go in as parameters, with no cast in the SQL, and come back the same }
+  Connection.Exec('drop table if exists basedb_dates');
+  if Connection.Kind = dkPostgres then
+    Connection.Exec('create table basedb_dates (id integer primary key, day date, clock time, moment timestamp)')
+  else
+    Connection.Exec('create table basedb_dates (id integer primary key, day date, clock time, moment datetime(3))');
+  Statement := Connection.Prepare('insert into basedb_dates (id, day, clock, moment) values (:id, :day, :clock, :moment)');
+  Statement.BindInteger('id', 1);
+  Statement.BindDate('day', MakeDate(2024, 2, 29));
+  Statement.BindTime('clock', MakeTime(8, 30, 15));
+  Statement.BindDateTime('moment', MakeDateTime(MakeDate(2026, 12, 9), MakeTimeNano(18, 30, 15, 250000000)));
+  AssertEquals(Variable, 1, Statement.Execute());
+  Statement := Connection.Prepare('select day, clock, moment from basedb_dates where day >= :day and moment < :moment');
+  Statement.BindDate('day', MakeDate(2024, 2, 29));
+  Statement.BindDateTime('moment', MakeDateTime(MakeDate(2026, 12, 10), MakeTime(0, 0, 0)));
+  AssertTrue(Variable, Statement.Next());
+  AssertEquals(Variable, '2024-02-29', Statement.DateOf('day').ToString());
+  AssertEquals(Variable, '08:30:15', Statement.TimeOf('clock').ToString());
+  Whole := Statement.DateTimeOf('moment');
+  AssertEquals(Variable, '2026-12-09T18:30:15', Whole.ToString());
+  AssertEquals(Variable, 250000000, Whole.Time.Nanosecond);
+  AssertTrue(Variable, not Statement.Next());
+  Connection.Exec('drop table basedb_dates');
   { a value that tries to close the text finds nothing, instead of finding everything }
   Statement := Connection.Prepare('select count(*) as total from basedb_test where name = :name');
   Statement.BindText('name', 'x'' or ''1''=''1');
