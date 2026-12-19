@@ -21,6 +21,8 @@ const
   DriverMomentDate = 1;
   DriverMomentTime = 2;
   DriverMomentDateTime = 3;
+  { a point in time: the text is date and time in universal time }
+  DriverMomentInstant = 4;
 
 type
   { A client library (libpq, libmariadb) that cannot be used: it does not load, or it lacks a

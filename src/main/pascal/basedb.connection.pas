@@ -113,6 +113,9 @@ type
     procedure BindDate(const ParamName: string; const Value: TDate);
     procedure BindTime(const ParamName: string; const Value: TTime);
     procedure BindDateTime(const ParamName: string; const Value: TDateTime);
+    { A point in time, sent as date and time in universal time: PostgreSQL receives a timestamp
+      with time zone, the others the ISO text. }
+    procedure BindInstant(const ParamName: string; const Value: TInstant);
     { Executes a statement that returns no rows and closes it; returns the rows affected. }
     function Execute: Int;
     { Moves to the next row; the first call executes the statement. False when the
@@ -141,6 +144,10 @@ type
     function AsDate(Column: Int; out Value: TDate): Boolean;
     function AsTime(Column: Int; out Value: TTime): Boolean;
     function AsDateTime(Column: Int; out Value: TDateTime): Boolean;
+    { A point in time: the date and time of the column taken as universal time (a PostgreSQL
+      timestamp with time zone is one; a column with no zone is whatever was written there).
+      False if the value is not a date; an EDbUsage outside the years an instant holds (1678-2261). }
+    function AsInstant(Column: Int; out Value: TInstant): Boolean;
     { The same reads by column name; a name that does not exist is an EDbUsage. }
     function IsNullOf(const ColumnName: string): Boolean;
     function TextOf(const ColumnName: string): string;
@@ -150,6 +157,7 @@ type
     function DateOf(const ColumnName: string): TDate;
     function TimeOf(const ColumnName: string): TTime;
     function DateTimeOf(const ColumnName: string): TDateTime;
+    function InstantOf(const ColumnName: string): TInstant;
     procedure Close;
     function IsOpen: Boolean;
   end;
@@ -565,6 +573,11 @@ begin
   FStatement.BindMoment(IndexOf(ParamName), DriverMomentDateTime, DbDateTimeText(Value));
 end;
 
+procedure TDbStatement.BindInstant(const ParamName: string; const Value: TInstant);
+begin
+  FStatement.BindMoment(IndexOf(ParamName), DriverMomentInstant, DbDateTimeText(Value.ToUtcDateTime()));
+end;
+
 procedure TDbStatement.BindNull(const ParamName: string);
 begin
   FStatement.BindNull(IndexOf(ParamName));
@@ -728,6 +741,19 @@ begin
   Result := ReadMoment(Column, Value, HasDate, HasTime) and HasDate;
 end;
 
+function TDbStatement.AsInstant(Column: Int; out Value: TInstant): Boolean;
+var
+  Whole: TDateTime;
+begin
+  Result := AsDateTime(Column, Whole);
+  if not Result then
+    Exit;
+  { an instant counts nanoseconds in 64 bits: outside these years it would wrap around silently }
+  if (Whole.Date.Year < 1678) or (Whole.Date.Year > 2261) then
+    raise EDbUsage.Create('the year ' + IntToStr(Whole.Date.Year) + ' does not fit an instant (1678-2261): read it as a date and time');
+  Value := MakeInstantUtc(Whole.Date, Whole.Time);
+end;
+
 function NamedColumn(Statement: TDbStatement; const ColumnName: string): Int;
 begin
   Result := Statement.ColumnIndex(ColumnName);
@@ -770,6 +796,12 @@ end;
 function TDbStatement.DateTimeOf(const ColumnName: string): TDateTime;
 begin
   if not AsDateTime(NamedColumn(Self, ColumnName), Result) then
+    raise EDbUsage.Create('the value of column "' + ColumnName + '" is not a date and time');
+end;
+
+function TDbStatement.InstantOf(const ColumnName: string): TInstant;
+begin
+  if not AsInstant(NamedColumn(Self, ColumnName), Result) then
     raise EDbUsage.Create('the value of column "' + ColumnName + '" is not a date and time');
 end;
 

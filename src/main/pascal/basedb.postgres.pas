@@ -529,6 +529,13 @@ end;
 { Declared with its type, so that it fits a date column and compares with one without a cast in the SQL. }
 procedure TPgStatement.BindMoment(Index: Int; Kind: Int; const IsoText: string);
 begin
+  if Kind = DriverMomentInstant then
+  begin
+    { universal time, said so: the server must not read it in the zone of the session }
+    BindText(Index, IsoText + '+00');
+    FTypes.SetItem(Index - 1, OidTimestampZone);
+    Exit;
+  end;
   BindText(Index, IsoText);
   case Kind of
     DriverMomentDate: FTypes.SetItem(Index - 1, OidDate);

@@ -124,6 +124,27 @@ begin
   AssertEquals(Variable, 250000000, Whole.Time.Nanosecond);
   AssertTrue(Variable, not Statement.Next());
   Connection.Exec('drop table basedb_dates');
+  { an instant: a point in time, whatever the zone of the session }
+  if Connection.Kind = dkPostgres then
+    Connection.Exec('create table basedb_dates (id integer primary key, seen timestamp with time zone)')
+  else
+    Connection.Exec('create table basedb_dates (id integer primary key, seen datetime(3))');
+  Statement := Connection.Prepare('insert into basedb_dates (id, seen) values (:id, :seen)');
+  Statement.BindInteger('id', 1);
+  Statement.BindInstant('seen', MakeInstantUnixMillis(1765305015250));
+  AssertEquals(Variable, 1, Statement.Execute());
+  Statement := Connection.Prepare('select seen from basedb_dates where seen = :seen');
+  Statement.BindInstant('seen', MakeInstantUnixMillis(1765305015250));
+  AssertTrue(Variable, Statement.Next());
+  AssertTrue(Variable, Statement.InstantOf('seen').ToUnixMillis() = 1765305015250);
+  if Connection.Kind = dkPostgres then
+  begin
+    Statement := Connection.Prepare('select cast(:written as timestamp with time zone) as seen');
+    Statement.BindText('written', '2025-12-09 20:30:15.25+02');
+    AssertTrue(Variable, Statement.Next());
+    AssertTrue(Variable, Statement.InstantOf('seen').ToUnixMillis() = 1765305015250);
+  end;
+  Connection.Exec('drop table basedb_dates');
   { a value that tries to close the text finds nothing, instead of finding everything }
   Statement := Connection.Prepare('select count(*) as total from basedb_test where name = :name');
   Statement.BindText('name', 'x'' or ''1''=''1');

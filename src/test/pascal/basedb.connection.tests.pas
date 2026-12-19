@@ -98,6 +98,7 @@ var
   Day: TDate;
   Clock: TTime;
   Whole: TDateTime;
+  Message: string;
 begin
   Fill();
   Statement := FConnection.Prepare('select * from t where id = :id');
@@ -145,6 +146,23 @@ begin
   AssertEquals('9999-12-31', Statement.DateOf('day').ToString());
   AssertEquals('06:05:04', Statement.TimeOf('untyped').ToString());
   AssertTrue(not Statement.Next());
+  { an instant goes in as universal time and comes back the same; a far year does not fit one }
+  Statement := FConnection.Prepare('update t set moment = :moment where id = :id');
+  Statement.BindInstant('moment', MakeInstantUnixMillis(1765305015250));
+  Statement.BindInteger('id', 1);
+  AssertEquals(1, Statement.Execute());
+  Statement := FConnection.Prepare('select moment, day from t where id = 1');
+  AssertTrue(Statement.Next());
+  AssertEquals('2025-12-09 18:30:15.250000', Statement.TextOf('moment'));
+  AssertTrue(Statement.InstantOf('moment').ToUnixMillis() = 1765305015250);
+  Message := '';
+  try
+    Statement.InstantOf('day');
+  except
+    on E: EDbUsage do
+      Message := E.Message;
+  end;
+  AssertEquals('the year 9999 does not fit an instant (1678-2261): read it as a date and time', Message);
 end;
 
 procedure TConnectionTests.NullValues;

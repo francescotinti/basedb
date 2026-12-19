@@ -42,7 +42,9 @@ end.
 Dates are the records of Blaise's `DateUtils`: `BindDate`, `BindTime` and `BindDateTime` send a `TDate`, a
 `TTime` and a `TDateTime` (PostgreSQL receives them with their type, so the SQL needs no cast), and
 `AsDate`, `AsTime`, `AsDateTime` (`DateOf`, `TimeOf`, `DateTimeOf` by column name) read them back as
-integers, whatever the year. `AsMoment` still gives the same value as a real number of days.
+integers, whatever the year. `BindInstant` and `AsInstant` (`InstantOf`) do the same with a `TInstant`, a point
+in time: it travels as universal time, and on PostgreSQL it is a `timestamp with time zone`. `AsMoment` still
+gives the same value as a real number of days.
 
 - **Addresses**: a file for SQLite; `postgres://user:password@host:port/database`; `mysql://…` or
   `mariadb://…`. Options: `?socket=/path`, `?tls=require`, `?tls=verify&ca=/file`. If the address
