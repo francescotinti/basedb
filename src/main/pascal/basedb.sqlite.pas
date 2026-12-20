@@ -78,6 +78,10 @@ type
     function ColumnFloat(Column: Int): Float64; override;
   end;
 
+{ The bytes SQLite says it holds. Always 0: the library switches SQLite's memory statistics off
+  (README, "SQLite"), unless the program started SQLite before the first connection. }
+function SqliteMemoryUsed: Int64;
+
 implementation
 
 type
@@ -117,7 +121,32 @@ function sqlite3_column_text(Statement: Pointer; Column: Int32): Pointer; cdecl;
 function sqlite3_column_bytes(Statement: Pointer; Column: Int32): Int32; cdecl; external 'sqlite3' name 'sqlite3_column_bytes';
 function sqlite3_column_int64(Statement: Pointer; Column: Int32): Int64; cdecl; external 'sqlite3' name 'sqlite3_column_int64';
 function sqlite3_column_double(Statement: Pointer; Column: Int32): Float64; cdecl; external 'sqlite3' name 'sqlite3_column_double';
+function sqlite3_config(Option: Int32): Int32; cdecl; varargs; external 'sqlite3' name 'sqlite3_config';
+function sqlite3_memory_used: Int64; cdecl; external 'sqlite3' name 'sqlite3_memory_used';
 function strlen(Text: Pointer): Int64; cdecl; external name 'strlen';
+
+const
+  SqliteConfigMemStatus = 9;
+
+var
+  StatisticsDecided: Boolean;
+
+{ SQLite counts every byte it allocates under one mutex, so that sqlite3_memory_used can answer.
+  Nothing here reads that count, and with several threads the mutex is where they queue: it is
+  switched off. It can only be done before SQLite starts, that is before the first connection; if
+  the program has already started SQLite by other means the call is refused and nothing changes. }
+procedure SwitchStatisticsOff;
+begin
+  if StatisticsDecided then
+    Exit;
+  StatisticsDecided := True;
+  sqlite3_config(SqliteConfigMemStatus, 0);
+end;
+
+function SqliteMemoryUsed: Int64;
+begin
+  Result := sqlite3_memory_used();
+end;
 
 { A C text (zero-terminated) into a string of ours; '' if the pointer is null. }
 function FromC(Text: Pointer): string;
@@ -152,6 +181,7 @@ begin
   FWatching := False;
   if FileName = '' then
     raise ESqlite.Create('empty file name');
+  SwitchStatisticsOff();
   Code := sqlite3_open_v2(Pointer(FileName), FHandle, SqliteOpenReadWrite or SqliteOpenCreate, nil);
   if Code <> SqliteOk then
   begin
@@ -368,5 +398,9 @@ function TSqliteStatement.ColumnFloat(Column: Int): Float64;
 begin
   Result := sqlite3_column_double(FHandle, Int32(Column));
 end;
+
+initialization
+  { at program start there is one thread only: the first connection may be opened by many at once }
+  SwitchStatisticsOff();
 
 end.

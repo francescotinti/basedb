@@ -5,7 +5,7 @@ unit basedb.connection.tests;
 interface
 
 uses
-  blaise.testing, SysUtils, StrUtils, IO.Files, DateUtils, basedb.values, basedb.driver, basedb.target, basedb.connection;
+  blaise.testing, SysUtils, StrUtils, IO.Files, DateUtils, basedb.values, basedb.driver, basedb.target, basedb.connection, basedb.sqlite;
 
 type
   TConnectionTests = class(TTestCase)
@@ -32,6 +32,7 @@ type
     procedure TwoConnectionsOneFile;
     procedure LongStatementIsInterrupted;
     procedure PoolDoesNotKeepSqlite;
+    procedure SqliteKeepsNoMemoryStatistics;
   end;
 
 implementation
@@ -478,6 +479,13 @@ begin
   Pool.Give(Other);
   AssertEquals(0, Pool.IdleCount());
   AssertTrue(Other.Closed);
+end;
+
+procedure TConnectionTests.SqliteKeepsNoMemoryStatistics;
+begin
+  { a connection is open and has run statements: with the statistics on this is thousands of bytes }
+  Fill();
+  AssertEquals(0, Int(SqliteMemoryUsed()));
 end;
 
 initialization

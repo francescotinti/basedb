@@ -58,6 +58,10 @@ gives the same value as a real number of days.
   be read (`Problem`, `Detail`); `EDbLibrary` is a client library that is missing or too old.
 - **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept.
 - **Statement timeout**: enforced by the server; on SQLite by the library.
+- **SQLite memory statistics**: switched off when the program starts (`SQLITE_CONFIG_MEMSTATUS`). With
+  them on, every allocation SQLite makes takes one mutex, and that is where threads queue. So
+  `sqlite3_memory_used` answers 0 and a soft heap limit has no effect. If the program has already started
+  SQLite before the first connection, the setting is left as it was.
 
 ## Requirements
 
