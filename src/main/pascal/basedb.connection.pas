@@ -94,6 +94,9 @@ type
     FConnection: TDbConnection;
     FStatement: TDbDriverStatement;
     FStarted, FHasRow, FAtEnd: Boolean;
+    { the columns of the result by lower-case name, filled at the first search by name: reading a
+      row by names must not lower-case every column name at every value }
+    FColumnsByName: TDictionary<string, Int>;
     procedure NeedOpen;
     procedure NeedStarted;
     procedure NeedRow;
@@ -642,14 +645,25 @@ end;
 function TDbStatement.ColumnIndex(const ColumnName: string): Int;
 var
   Column: Int;
-  Wanted: string;
+  Known: string;
 begin
   NeedStarted();
-  Wanted := LowerCase(ColumnName);
-  for Column := 0 to FStatement.ColumnCount() - 1 do
-    if LowerCase(FStatement.ColumnName(Column)) = Wanted then
-      Exit(Column);
-  Result := -1;
+  if FColumnsByName = nil then
+  begin
+    FColumnsByName := TDictionary<string, Int>.Create();
+    for Column := 0 to FStatement.ColumnCount() - 1 do
+    begin
+      Known := LowerCase(FStatement.ColumnName(Column));
+      { two columns with the same name: the first, as a search from the left finds it }
+      if not FColumnsByName.ContainsKey(Known) then
+        FColumnsByName.Add(Known, Column);
+    end;
+  end;
+  { most callers write the name as the database gives it, in lower case: no copy for them }
+  if FColumnsByName.TryGetValue(ColumnName, Result) then
+    Exit;
+  if not FColumnsByName.TryGetValue(LowerCase(ColumnName), Result) then
+    Result := -1;
 end;
 
 function TDbStatement.ColumnType(Column: Int): Int;
