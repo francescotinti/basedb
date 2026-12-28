@@ -17,6 +17,7 @@ type
   published
     procedure Postgres;
     procedure PostgresDroppedConnection;
+    procedure PostgresStatementsKept;
     procedure MariaDb;
     procedure Mysql;
     procedure MysqlStatementsKept;
@@ -317,6 +318,131 @@ begin
   Common('BASEDB_TEST_MYSQL8', 'create table basedb_test (id integer auto_increment primary key, '
     + 'name varchar(190) not null unique, quantity bigint, price decimal(10,2), ratio double, moment datetime) '
     + 'default charset=utf8mb4');
+end;
+
+function PreparedOnServer(Connection: TDbConnection): Int;
+var
+  Counting: TDbStatement;
+begin
+  Connection.StatementCache := 0;
+  Counting := Connection.Prepare('select count(*) as many from pg_prepared_statements');
+  Counting.Next();
+  Result := Int(Counting.IntegerOf('many'));
+  Counting.Close();
+  Connection.StatementCache := 4;
+end;
+
+{ PostgreSQL: a kept statement is prepared on the server from its second use; the first goes
+  whole, so that a statement used once costs nothing more. }
+procedure TServersTests.PostgresStatementsKept;
+const
+  ByName = 'select id, name from basedb_kept where name = :name';
+  ById = 'select name from basedb_kept where id = :id';
+var
+  Round: Int;
+  Connection: TDbConnection;
+  First, Second: TDbStatement;
+  Refused: Boolean;
+begin
+  if DbEnvironment('BASEDB_TEST_PG') = '' then
+    Exit;
+  Connection := OpenServer(DbEnvironment('BASEDB_TEST_PG'));
+  Connection.Exec('drop table if exists basedb_kept');
+  Connection.Exec('create table basedb_kept (id serial primary key, name text not null)');
+  Connection.StatementCache := 4;
+  First := Connection.Prepare('insert into basedb_kept (name) values (:name)');
+  First.BindText('name', 'row 1');
+  AssertEquals(1, First.Execute());
+  AssertEquals(1, Connection.KeptStatements());
+  AssertEquals(0, PreparedOnServer(Connection));
+  for Round := 2 to 3 do
+  begin
+    First := Connection.Prepare('insert into basedb_kept (name) values (:name)');
+    First.BindText('name', 'row ' + IntToStr(Round));
+    AssertEquals(1, First.Execute());
+  end;
+  AssertEquals(1, PreparedOnServer(Connection));
+  { the value bound before is not there (null: no row) }
+  for Round := 1 to 3 do
+  begin
+    First := Connection.Prepare(ByName);
+    if Round <> 2 then
+      First.BindText('name', 'row 2');
+    AssertEquals(Round <> 2, First.Next());
+    First.Close();
+  end;
+  AssertEquals(2, PreparedOnServer(Connection));
+  { two at once with the same text }
+  First := Connection.Prepare(ByName);
+  First.BindText('name', 'row 3');
+  Second := Connection.Prepare(ByName);
+  Second.BindText('name', 'row 1');
+  AssertTrue(First.Next());
+  AssertTrue(Second.Next());
+  AssertEquals(3, Int(First.IntegerOf('id')));
+  AssertEquals(1, Int(Second.IntegerOf('id')));
+  First.Close();
+  Second.Close();
+  { other types than the ones the server prepared it with: a number, then nothing }
+  for Round := 1 to 2 do
+  begin
+    First := Connection.Prepare(ById);
+    First.BindInteger('id', 2);
+    AssertTrue(First.Next());
+    AssertEquals('row 2', First.TextOf('name'));
+    First.Close();
+  end;
+  First := Connection.Prepare(ById);
+  First.BindNull('id');
+  AssertFalse(First.Next());
+  First.Close();
+  { the table changes between two uses }
+  for Round := 1 to 2 do
+  begin
+    First := Connection.Prepare('select * from basedb_kept order by id');
+    AssertTrue(First.Next());
+    AssertEquals(2, First.ColumnCount());
+    First.Close();
+  end;
+  Connection.Exec('alter table basedb_kept add column later text');
+  First := Connection.Prepare('select * from basedb_kept order by id');
+  AssertTrue(First.Next());
+  AssertEquals(3, First.ColumnCount());
+  AssertEquals('row 1', First.TextOf('name'));
+  First.Close();
+  { the ones pushed out of the cache are released on the server too }
+  for Round := 1 to 6 do
+  begin
+    First := Connection.Prepare('select ' + IntToStr(Round) + ' as one');
+    First.Next();
+    First.Close();
+    First := Connection.Prepare('select ' + IntToStr(Round) + ' as one');
+    First.Next();
+    First.Close();
+  end;
+  AssertEquals(4, Connection.KeptStatements());
+  AssertEquals(4, PreparedOnServer(Connection));
+  { a statement that fails (a text against a number) : the connection is no longer one to keep,
+    so nothing stays, but the next statement works }
+  First := Connection.Prepare(ById);
+  First.BindText('id', '3');
+  Refused := False;
+  try
+    First.Next();
+  except
+    on Failure: Exception do
+      Refused := True;
+  end;
+  AssertTrue(Refused);
+  First.Close();
+  First := Connection.Prepare(ById);
+  First.BindInteger('id', 1);
+  AssertTrue(First.Next());
+  First.Close();
+  AssertEquals(0, Connection.KeptStatements());
+  Connection.Exec('drop table basedb_kept');
+  Connection.Close();
+  AssertEquals(0, Connection.KeptStatements());
 end;
 
 { Statements kept prepared on the server: reuse, values that do not stay, two at once, rows changed,

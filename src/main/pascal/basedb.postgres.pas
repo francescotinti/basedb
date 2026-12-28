@@ -29,6 +29,8 @@ type
     { the message of a failed connection may quote the address: the password must not
       end up in an error page }
     FSecret: string;
+    { how many statements this connection has prepared on the server: each has its own name }
+    FServerStatements: Int;
     function Clean(const Message: string): string;
   public
     { Host may be the directory of a Unix socket. SslMode: '', 'require' or 'verify-full'
@@ -53,11 +55,21 @@ type
     FReply: Pointer;
     FRow, FRows: Int;
     FExecuted: Boolean;
+    { brought back to its start once (Reset): from the next use on it is prepared on the server,
+      with a name, and only bound and executed. A statement used once never is. }
+    FKept: Boolean;
+    FServerName: string;
+    { the types the parameters had when the server prepared it: other types, prepared anew }
+    FServerTypes: TList<Int>;
+    FRetried: Boolean;
     procedure Run;
+    procedure ForgetOnServer;
+    function SameTypes: Boolean;
     function Oid(Column: Int): Int;
   public
     constructor Create(Connection: TPgConnection; const Sql: string);
     procedure Finalize; override;
+    function Reset: Boolean; override;
     function ParamIndex(const Name: string): Int; override;
     procedure BindText(Index: Int; const Value: string); override;
     procedure BindInteger(Index: Int; Value: Int64); override;
@@ -95,6 +107,9 @@ type
   TPgHandleProcedure = procedure(Handle: Pointer); cdecl;
   TPgExec = function(Handle, Command: Pointer): Pointer; cdecl;
   TPgExecParams = function(Handle, Command: Pointer; Count: Int32; Types, Values, Lengths, Formats: Pointer;
+    ResultFormat: Int32): Pointer; cdecl;
+  TPgPrepare = function(Handle, Name, Command: Pointer; Count: Int32; Types: Pointer): Pointer; cdecl;
+  TPgExecPrepared = function(Handle, Name: Pointer; Count: Int32; Values, Lengths, Formats: Pointer;
     ResultFormat: Int32): Pointer; cdecl;
   TPgErrorField = function(Reply: Pointer; Field: Int32): Pointer; cdecl;
   TPgColumnText = function(Reply: Pointer; Column: Int32): Pointer; cdecl;
@@ -136,6 +151,9 @@ const
   OidTimeZone = 1266;
   OidNumeric = 1700;
   StateMarker = PgStateMarker;
+  { feature_not_supported: what the server answers when a prepared statement would now give
+    other columns («cached plan must not change result type») }
+  StateOtherColumns = '0A000';
 
 var
   GLoaded: Boolean;
@@ -145,6 +163,8 @@ var
   PQfinish: TPgHandleProcedure;
   PQexec: TPgExec;
   PQexecParams: TPgExecParams;
+  PQprepare: TPgPrepare;
+  PQexecPrepared: TPgExecPrepared;
   PQresultStatus: TPgHandleToInt;
   PQresultErrorMessage: TPgHandleToText;
   PQresultErrorField: TPgErrorField;
@@ -182,6 +202,8 @@ begin
   PQfinish := TPgHandleProcedure(Symbol(Handle, 'PQfinish'));
   PQexec := TPgExec(Symbol(Handle, 'PQexec'));
   PQexecParams := TPgExecParams(Symbol(Handle, 'PQexecParams'));
+  PQprepare := TPgPrepare(Symbol(Handle, 'PQprepare'));
+  PQexecPrepared := TPgExecPrepared(Symbol(Handle, 'PQexecPrepared'));
   PQresultStatus := TPgHandleToInt(Symbol(Handle, 'PQresultStatus'));
   PQresultErrorMessage := TPgHandleToText(Symbol(Handle, 'PQresultErrorMessage'));
   PQresultErrorField := TPgErrorField(Symbol(Handle, 'PQresultErrorField'));
@@ -467,6 +489,10 @@ begin
   FRow := -1;
   FRows := 0;
   FExecuted := False;
+  FKept := False;
+  FServerName := '';
+  FServerTypes := TList<Int>.Create();
+  FRetried := False;
 end;
 
 procedure TPgStatement.Finalize;
@@ -474,6 +500,64 @@ begin
   if FReply <> nil then
     PQclear(FReply);
   FReply := nil;
+  ForgetOnServer();
+end;
+
+{ Releases the statement prepared on the server, if there is one and the connection is open. The
+  name is ours (a number): no value enters the text. An answer that is an error is ignored: the
+  server lets go of everything when the connection closes. }
+procedure TPgStatement.ForgetOnServer;
+var
+  Command, Reply: Pointer;
+begin
+  if FServerName = '' then
+    Exit;
+  if FConnection.FHandle <> nil then
+  begin
+    Command := ToC('DEALLOCATE ' + FServerName);
+    Reply := PQexec(FConnection.FHandle, Command);
+    c_free(Command);
+    if Reply <> nil then
+      PQclear(Reply);
+  end;
+  FServerName := '';
+  FServerTypes.Clear();
+end;
+
+function TPgStatement.SameTypes: Boolean;
+var
+  Index: Int;
+begin
+  Result := FServerTypes.Count = FTypes.Count;
+  if Result then
+    for Index := 0 to FTypes.Count - 1 do
+      if FServerTypes[Index] <> FTypes[Index] then
+        Exit(False);
+end;
+
+{ Back to its start: the rows are let go and no value stays bound. }
+function TPgStatement.Reset: Boolean;
+var
+  Index: Int;
+begin
+  Result := False;
+  if FConnection.FHandle = nil then
+    Exit;
+  if FReply <> nil then
+    PQclear(FReply);
+  FReply := nil;
+  FRow := -1;
+  FRows := 0;
+  FExecuted := False;
+  FRetried := False;
+  for Index := 0 to FNames.Count - 1 do
+  begin
+    FValues.SetItem(Index, '');
+    FNulls.SetItem(Index, True);
+    FTypes.SetItem(Index, 0);
+  end;
+  FKept := True;
+  Result := True;
 end;
 
 function TPgStatement.ParamIndex(const Name: string): Int;
@@ -555,7 +639,7 @@ end;
 
 procedure TPgStatement.Run;
 var
-  Command, Types, Values: Pointer;
+  Command, Types, Values, ServerName, Prepared: Pointer;
   Index, Count: Int;
   Kind, Status: Int32;
   Problem, Touched: string;
@@ -575,9 +659,49 @@ begin
     else
       PutPointer(Values, Index, ToC(FValues[Index]));
   end;
-  Command := ToC(FSql);
-  FReply := PQexecParams(FConnection.FHandle, Command, Int32(Count), Types, Values, nil, nil, 0);
-  c_free(Command);
+  Problem := '';
+  if (FServerName <> '') and not SameTypes() then
+    ForgetOnServer();
+  if FKept and (FServerName = '') then
+  begin
+    FConnection.FServerStatements := FConnection.FServerStatements + 1;
+    FServerName := 'basedb_' + IntToStr(FConnection.FServerStatements);
+    ServerName := ToC(FServerName);
+    Command := ToC(FSql);
+    Prepared := PQprepare(FConnection.FHandle, ServerName, Command, Int32(Count), Types);
+    c_free(Command);
+    c_free(ServerName);
+    Status := -1;
+    if Prepared <> nil then
+      Status := PQresultStatus(Prepared);
+    if Status <> ReplyCommandOk then
+    begin
+      Problem := ReplyProblem(Prepared, FConnection.FHandle);
+      FServerName := '';
+    end
+    else
+    begin
+      FServerTypes.Clear();
+      for Index := 0 to Count - 1 do
+        FServerTypes.Add(FTypes[Index]);
+    end;
+    if Prepared <> nil then
+      PQclear(Prepared);
+  end;
+  if Problem <> '' then
+    FReply := nil
+  else if FServerName <> '' then
+  begin
+    ServerName := ToC(FServerName);
+    FReply := PQexecPrepared(FConnection.FHandle, ServerName, Int32(Count), Values, nil, nil, 0);
+    c_free(ServerName);
+  end
+  else
+  begin
+    Command := ToC(FSql);
+    FReply := PQexecParams(FConnection.FHandle, Command, Int32(Count), Types, Values, nil, nil, 0);
+    c_free(Command);
+  end;
   for Index := 0 to Count - 1 do
     if GetPointer(Values, Index) <> nil then
       c_free(GetPointer(Values, Index));
@@ -588,7 +712,18 @@ begin
     Status := PQresultStatus(FReply);
   if (Status <> ReplyCommandOk) and (Status <> ReplyRowsOk) then
   begin
-    Problem := ReplyProblem(FReply, FConnection.FHandle);
+    if Problem = '' then
+      Problem := ReplyProblem(FReply, FConnection.FHandle);
+    { prepared before the table changed: once, prepared anew (inside a transaction the error has
+      already cancelled it, and the second attempt says so) }
+    if (FServerName <> '') and not FRetried and (FReply <> nil)
+      and (FromC(PQresultErrorField(FReply, FieldSqlState)) = StateOtherColumns) then
+    begin
+      FRetried := True;
+      Finalize();
+      Run();
+      Exit;
+    end;
     Finalize();
     raise EPostgres.Create(Problem);
   end;
