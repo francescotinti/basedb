@@ -55,6 +55,12 @@ type
     FInMemory: Boolean;
     FIdleSinceMs: Int64;
     [Unretained] FPool: TDbPool;
+    { the statements kept after their Close, the least recently used first, and their texts }
+    FKeptSql: TList<string>;
+    FKept: TList<TDbDriverStatement>;
+    function TakeKept(const Sql: string): TDbDriverStatement;
+    procedure Keep(const Sql: string; Statement: TDbDriverStatement);
+    procedure DropKept;
     procedure StatementStarts;
     procedure NeedOpen;
   public
@@ -62,6 +68,15 @@ type
       statement, as the servers do; false = from opening, and whoever uses the connection
       restarts it with RestartDeadline }
     DeadlinePerStatement: Boolean;
+    { How many closed statements the connection keeps prepared, by their text, to hand them out
+      again at the next Prepare of the same text instead of preparing it anew (0, the default: none).
+      Beyond that the least recently used is let go. A statement that failed is not kept; all are
+      let go when the connection closes or is marked as failed. Only for the engines that can bring
+      a statement back to its start (SQLite): on the others nothing is kept. Two statements open at
+      once with the same text are two statements. }
+    StatementCache: Int;
+    { How many statements are kept now. }
+    function KeptStatements: Int;
     { ConnectionName is used in messages and by TDbPool, which keeps connections by name.
       StatementTimeoutMs 0 = no limit. A connection that fails is an EDbError
       that does not reveal the password. }
@@ -96,6 +111,9 @@ type
     FConnection: TDbConnection;
     FStatement: TDbDriverStatement;
     FStarted, FHasRow, FAtEnd: Boolean;
+    { the text, for the connection that keeps the statement; a step failed: it is not kept }
+    FSql: string;
+    FBroken: Boolean;
     { the columns of the result by lower-case name, filled at the first search by name: reading a
       row by names must not lower-case every column name at every value }
     FColumnsByName: TDictionary<string, Int>;
@@ -277,6 +295,9 @@ begin
   FUnproven := False;
   FClosed := False;
   FIdleSinceMs := 0;
+  StatementCache := 0;
+  FKeptSql := TList<string>.Create();
+  FKept := TList<TDbDriverStatement>.Create();
   FInMemory := (Target.Kind = dkSqlite) and ((Target.Database = '') or (Pos(':memory:', Target.Database) >= 0)
     or (Pos('mode=memory', Target.Database) >= 0));
   DeadlinePerStatement := True;
@@ -384,6 +405,7 @@ end;
 procedure TDbConnection.MarkFailed;
 begin
   FFailed := True;
+  DropKept();
   if FUnproven and (FPool <> nil) then
     FPool.DropIdle(FName);
   FUnproven := False;
@@ -415,6 +437,53 @@ begin
       raise EDbError.CreateFrom(E.Message);
     end;
   end;
+end;
+
+function TDbConnection.KeptStatements: Int;
+begin
+  Result := FKept.Count;
+end;
+
+function TDbConnection.TakeKept(const Sql: string): TDbDriverStatement;
+var
+  Index: Int;
+begin
+  for Index := FKept.Count - 1 downto 0 do
+    if FKeptSql[Index] = Sql then
+    begin
+      Result := FKept[Index];
+      FKept.Delete(Index);
+      FKeptSql.Delete(Index);
+      Exit;
+    end;
+  Result := nil;
+end;
+
+procedure TDbConnection.Keep(const Sql: string; Statement: TDbDriverStatement);
+begin
+  FKeptSql.Add(Sql);
+  FKept.Add(Statement);
+  while FKept.Count > StatementCache do
+  begin
+    FKept[0].Finalize();
+    FKept.Delete(0);
+    FKeptSql.Delete(0);
+  end;
+end;
+
+procedure TDbConnection.DropKept;
+var
+  Index: Int;
+begin
+  for Index := 0 to FKept.Count - 1 do
+    try
+      FKept[Index].Finalize();
+    except
+      on E: Exception do
+        FFailed := True;
+    end;
+  FKept.Clear();
+  FKeptSql.Clear();
 end;
 
 function TDbConnection.Prepare(const Sql: string): TDbStatement;
@@ -466,6 +535,7 @@ begin
   if FClosed then
     Exit;
   FClosed := True;
+  DropKept();
   if FInTransaction then
   begin
     FInTransaction := False;
@@ -494,10 +564,15 @@ begin
   FStarted := False;
   FHasRow := False;
   FAtEnd := False;
+  FSql := Sql;
+  FBroken := False;
   if Trim(Sql) = '' then
     raise EDbUsage.Create('empty statement');
   try
-    FStatement := Connection.FLink.Prepare(Sql);
+    if Connection.StatementCache > 0 then
+      FStatement := Connection.TakeKept(Sql);
+    if FStatement = nil then
+      FStatement := Connection.FLink.Prepare(Sql);
   except
     on E: Exception do
       raise EDbError.CreateFrom(E.Message);
@@ -513,7 +588,11 @@ procedure TDbStatement.Close;
 begin
   if FStatement <> nil then
   begin
-    FStatement.Finalize();
+    if (FConnection.StatementCache > 0) and (not FBroken) and (not FConnection.FClosed)
+      and (not FConnection.FFailed) and FStatement.Reset() then
+      FConnection.Keep(FSql, FStatement)
+    else
+      FStatement.Finalize();
     FStatement := nil;
   end;
   FHasRow := False;
@@ -610,6 +689,7 @@ begin
   except
     on E: Exception do
     begin
+      FBroken := True;
       FConnection.MarkFailed();
       Close();
       raise EDbError.CreateFrom(E.Message);

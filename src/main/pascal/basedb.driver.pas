@@ -36,6 +36,9 @@ type
   TDbDriverStatement = class
   public
     procedure Finalize; virtual; abstract;
+    { Brings the statement back to how it was when prepared, with no values bound, so that it can
+      be executed again; false if the engine cannot (then it is finalized). }
+    function Reset: Boolean; virtual;
     { The position of the :Name parameter, case-insensitive; 0 if there is none. }
     function ParamIndex(const Name: string): Int; virtual; abstract;
     procedure BindText(Index: Int; const Value: string); virtual; abstract;
@@ -89,6 +92,11 @@ begin
   LibraryName := ALibraryName;
   Packages := APackages;
   MissingFunction := AMissingFunction;
+end;
+
+function TDbDriverStatement.Reset: Boolean;
+begin
+  Result := False;
 end;
 
 procedure TDbDriverStatement.BindMoment(Index: Int; Kind: Int; const IsoText: string);

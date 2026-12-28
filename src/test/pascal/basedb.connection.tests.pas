@@ -33,6 +33,7 @@ type
     procedure LongStatementIsInterrupted;
     procedure PoolDoesNotKeepSqlite;
     procedure PoolKeepsSqliteWhenAsked;
+    procedure StatementsKeptPrepared;
     procedure SqliteKeepsNoMemoryStatistics;
   end;
 
@@ -547,6 +548,79 @@ begin
   Pool.Give(Open(DbDefaultStatementTimeoutMs));
   AssertEquals(3, Pool.IdleCount());
   Pool.DropIdle('test');
+end;
+
+procedure TConnectionTests.StatementsKeptPrepared;
+const
+  ByName = 'select id, note from t where name = :name';
+var
+  First, Second: TDbStatement;
+  Failed: Boolean;
+begin
+  Fill();
+  { nothing is kept unless asked }
+  First := FConnection.Prepare(ByName);
+  First.Close();
+  AssertEquals(0, FConnection.KeptStatements());
+  FConnection.StatementCache := 2;
+  First := FConnection.Prepare(ByName);
+  First.BindText('name', 'first');
+  AssertTrue(First.Next());
+  AssertEquals(1, Int(First.IntegerOf('id')));
+  { closed in the middle of its rows, it is kept; the same text takes it back }
+  First.Close();
+  AssertEquals(1, FConnection.KeptStatements());
+  First := FConnection.Prepare(ByName);
+  AssertEquals(0, FConnection.KeptStatements());
+  { the value bound the time before is not there: a parameter not given is null, no row }
+  AssertFalse(First.Next());
+  First.Close();
+  First := FConnection.Prepare(ByName);
+  First.BindText('name', 'second');
+  AssertTrue(First.Next());
+  AssertEquals(2, Int(First.IntegerOf('id')));
+  { two open at once with the same text are two statements }
+  Second := FConnection.Prepare(ByName);
+  Second.BindText('name', 'first');
+  AssertTrue(Second.Next());
+  AssertEquals(1, Int(Second.IntegerOf('id')));
+  AssertEquals(2, Int(First.IntegerOf('id')));
+  First.Close();
+  Second.Close();
+  AssertEquals(2, FConnection.KeptStatements());
+  { beyond the limit the least recently used goes }
+  FConnection.Prepare('select count(*) as total from t').Close();
+  AssertEquals(2, FConnection.KeptStatements());
+  { Execute keeps the statement too, and the rows it changes are counted each time }
+  AssertEquals(2, FConnection.Prepare('update t set amount = amount + 1').Execute());
+  AssertEquals(2, FConnection.Prepare('update t set amount = amount + 1').Execute());
+  { the schema changes between two uses: the kept statement sees the new column }
+  First := FConnection.Prepare('select * from t');
+  AssertTrue(First.Next());
+  AssertEquals(10, First.ColumnCount());
+  First.Close();
+  FConnection.Exec('alter table t add column later text');
+  First := FConnection.Prepare('select * from t');
+  AssertTrue(First.Next());
+  AssertEquals(11, First.ColumnCount());
+  First.Close();
+  { a statement that failed is not kept, and takes the others with it: the connection is marked }
+  First := FConnection.Prepare('insert into t (name) values (:name)');
+  First.BindText('name', 'first');
+  Failed := False;
+  try
+    First.Execute();
+  except
+    on E: EDbError do
+      Failed := True;
+  end;
+  AssertTrue(Failed);
+  AssertEquals(0, FConnection.KeptStatements());
+  { closing the connection lets them go }
+  Second := FConnection.Prepare(ByName);
+  Second.Close();
+  FConnection.Close();
+  AssertEquals(0, FConnection.KeptStatements());
 end;
 
 procedure TConnectionTests.SqliteKeepsNoMemoryStatistics;

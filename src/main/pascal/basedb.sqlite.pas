@@ -62,6 +62,7 @@ type
     constructor Create(Connection: TSqliteConnection; const Sql: string);
     destructor Destroy; override;
     procedure Finalize; override;
+    function Reset: Boolean; override;
     { The position of the :Name parameter, case-insensitive; 0 if there is none. }
     function ParamIndex(const Name: string): Int; override;
     procedure BindText(Index: Int; const Value: string); override;
@@ -111,6 +112,8 @@ function sqlite3_busy_timeout(Handle: Pointer; Milliseconds: Int32): Int32; cdec
 procedure sqlite3_progress_handler(Handle: Pointer; Steps: Int32; Callback: TProgressCallback; User: Pointer); cdecl; external 'sqlite3' name 'sqlite3_progress_handler';
 function sqlite3_prepare_v2(Handle: Pointer; Sql: Pointer; Bytes: Int32; out Statement: Pointer; Tail: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_prepare_v2';
 function sqlite3_finalize(Statement: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_finalize';
+function sqlite3_reset(Statement: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_reset';
+function sqlite3_clear_bindings(Statement: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_clear_bindings';
 function sqlite3_step(Statement: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_step';
 function sqlite3_bind_parameter_count(Statement: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_bind_parameter_count';
 function sqlite3_bind_parameter_name(Statement: Pointer; Index: Int32): Pointer; cdecl; external 'sqlite3' name 'sqlite3_bind_parameter_name';
@@ -305,6 +308,16 @@ begin
   { if the connection is already closed, SQLite kept the statement alive (close_v2): it is freed here }
   sqlite3_finalize(FHandle);
   FHandle := nil;
+end;
+
+{ sqlite3_reset gives again the error of the last step, if it failed: such a statement is not kept. }
+function TSqliteStatement.Reset: Boolean;
+begin
+  if (FHandle = nil) or (FConnection.Handle = nil) then
+    Exit(False);
+  if sqlite3_reset(FHandle) <> SqliteOk then
+    Exit(False);
+  Result := sqlite3_clear_bindings(FHandle) = SqliteOk;
 end;
 
 procedure TSqliteStatement.Check(Code: Int32);
