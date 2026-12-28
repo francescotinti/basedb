@@ -56,7 +56,9 @@ gives the same value as a real number of days.
 - **Errors**: `EDbError` comes from the database and carries `SqlState` (PostgreSQL) and `NativeCode`
   (MySQL, MariaDB); `EDbUsage` comes from misuse of the classes; `EDbAddress` is an address that cannot
   be read (`Problem`, `Detail`); `EDbLibrary` is a client library that is missing or too old.
-- **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept.
+- **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept,
+  unless `KeepSqlite` is set (an idle connection keeps the file open; a base in memory is never kept;
+  `MaxIdleSqlite` is their own limit).
 - **Statement timeout**: enforced by the server; on SQLite by the library.
 - **SQLite memory statistics**: switched off when the program starts (`SQLITE_CONFIG_MEMSTATUS`). With
   them on, every allocation SQLite makes takes one mutex, and that is where threads queue. So

@@ -32,6 +32,7 @@ type
     procedure TwoConnectionsOneFile;
     procedure LongStatementIsInterrupted;
     procedure PoolDoesNotKeepSqlite;
+    procedure PoolKeepsSqliteWhenAsked;
     procedure SqliteKeepsNoMemoryStatistics;
   end;
 
@@ -479,6 +480,73 @@ begin
   Pool.Give(Other);
   AssertEquals(0, Pool.IdleCount());
   AssertTrue(Other.Closed);
+end;
+
+procedure TConnectionTests.PoolKeepsSqliteWhenAsked;
+var
+  Pool: TDbPool;
+  First, Again, Broken, InMemory: TDbConnection;
+  Failed: Boolean;
+begin
+  Fill();
+  Pool := TDbPool.Create();
+  Pool.KeepSqlite := True;
+  First := Open(DbDefaultStatementTimeoutMs);
+  { a transaction left open is rolled back when the connection goes back }
+  First.BeginTransaction();
+  First.Exec('delete from t');
+  Pool.Give(First);
+  AssertEquals(1, Pool.IdleCount());
+  AssertFalse(First.Closed);
+  Again := Pool.Take('test');
+  { the same connection comes back }
+  AssertTrue(Again = First);
+  AssertEquals(0, Pool.IdleCount());
+  AssertFalse(Again.InTransaction);
+  { the rows changed by the one who had it before are not counted again }
+  AssertEquals(0, Again.Prepare('create table later (id integer primary key)').Execute());
+  AssertEquals(2, Again.Prepare('update t set amount = 9').Execute());
+  AssertEquals(CountRows(FConnection, 't'), CountRows(Again, 't'));
+  { the rows deleted in the abandoned transaction are still there }
+  AssertTrue(CountRows(Again, 't') > 0);
+  { a timeout counted from opening starts again when the connection is taken }
+  Again.DeadlinePerStatement := False;
+  Pool.Give(Again);
+  Again := Pool.Take('test');
+  AssertTrue(CountRows(Again, 't') > 0);
+  Pool.Give(Again);
+  { a connection on which a statement failed is not kept }
+  Broken := Open(DbDefaultStatementTimeoutMs);
+  Failed := False;
+  try
+    Broken.Exec('select nothing from nowhere');
+  except
+    on E: EDbError do
+      Failed := True;
+  end;
+  AssertTrue(Failed);
+  Broken.MarkFailed();
+  Pool.Give(Broken);
+  AssertTrue(Broken.Closed);
+  { a base in memory dies with its connection: keeping it would hand its data to someone else }
+  InMemory := TDbConnection.Create('memory', DbParseTarget('memory', ':memory:'), DbDefaultStatementTimeoutMs,
+    DbDefaultBusyTimeoutMs);
+  Pool.Give(InMemory);
+  AssertTrue(InMemory.Closed);
+  AssertEquals(1, Pool.IdleCount());
+  Pool.DropIdle('test');
+  AssertEquals(0, Pool.IdleCount());
+  { SQLite has a limit of its own }
+  Pool.MaxIdle := 1;
+  Pool.Give(Open(DbDefaultStatementTimeoutMs));
+  Pool.Give(Open(DbDefaultStatementTimeoutMs));
+  AssertEquals(1, Pool.IdleCount());
+  Pool.MaxIdleSqlite := 3;
+  Pool.Give(Open(DbDefaultStatementTimeoutMs));
+  Pool.Give(Open(DbDefaultStatementTimeoutMs));
+  Pool.Give(Open(DbDefaultStatementTimeoutMs));
+  AssertEquals(3, Pool.IdleCount());
+  Pool.DropIdle('test');
 end;
 
 procedure TConnectionTests.SqliteKeepsNoMemoryStatistics;

@@ -30,6 +30,8 @@ type
     { when the running statement expires, in milliseconds since the epoch; 0 = never }
     FDeadlineMs: Int64;
     FWatching: Boolean;
+    { sqlite3_total_changes when ForgetChanges was called; -1 = never }
+    FChangesForgotten: Int32;
   public
     { Opens the file, creating it if missing. }
     constructor Create(const FileName: string);
@@ -41,6 +43,8 @@ type
     { The message of the last error on this connection. }
     function ErrorText: string;
     function Changes: Int; override;
+    { What the statements run so far changed is forgotten: for a connection handed to a new user. }
+    procedure ForgetChanges;
     function LastRowId: Int64; override;
     procedure SetBusyTimeout(Milliseconds: Int);
     { From now on statements have this much time: beyond it, SQLite interrupts them. }
@@ -101,6 +105,7 @@ function sqlite3_close_v2(Handle: Pointer): Int32; cdecl; external 'sqlite3' nam
 function sqlite3_exec(Handle: Pointer; Sql: Pointer; Callback: Pointer; User: Pointer; ErrorMessage: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_exec';
 function sqlite3_errmsg(Handle: Pointer): Pointer; cdecl; external 'sqlite3' name 'sqlite3_errmsg';
 function sqlite3_changes(Handle: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_changes';
+function sqlite3_total_changes(Handle: Pointer): Int32; cdecl; external 'sqlite3' name 'sqlite3_total_changes';
 function sqlite3_last_insert_rowid(Handle: Pointer): Int64; cdecl; external 'sqlite3' name 'sqlite3_last_insert_rowid';
 function sqlite3_busy_timeout(Handle: Pointer; Milliseconds: Int32): Int32; cdecl; external 'sqlite3' name 'sqlite3_busy_timeout';
 procedure sqlite3_progress_handler(Handle: Pointer; Steps: Int32; Callback: TProgressCallback; User: Pointer); cdecl; external 'sqlite3' name 'sqlite3_progress_handler';
@@ -179,6 +184,7 @@ begin
   FHandle := nil;
   FDeadlineMs := 0;
   FWatching := False;
+  FChangesForgotten := -1;
   if FileName = '' then
     raise ESqlite.Create('empty file name');
   SwitchStatisticsOff();
@@ -233,9 +239,20 @@ begin
   Result := TSqliteStatement.Create(Self, Sql);
 end;
 
+{ sqlite3_changes keeps the count of the last insert, update or delete until the next one. After
+  ForgetChanges it is 0 until a statement changes rows, as on a connection just opened. }
 function TSqliteConnection.Changes: Int;
 begin
+  if (FChangesForgotten >= 0) and (sqlite3_total_changes(FHandle) = FChangesForgotten) then
+    Exit(0);
+  FChangesForgotten := -1;
   Result := sqlite3_changes(FHandle);
+end;
+
+procedure TSqliteConnection.ForgetChanges;
+begin
+  if FHandle <> nil then
+    FChangesForgotten := sqlite3_total_changes(FHandle);
 end;
 
 function TSqliteConnection.LastRowId: Int64;

@@ -51,6 +51,8 @@ type
     FSqlite: TSqliteConnection;
     FStatementTimeoutMs: Int;
     FInTransaction, FFailed, FUnproven, FClosed: Boolean;
+    { a SQLite base that lives in memory: it dies with its connection, and is never pooled }
+    FInMemory: Boolean;
     FIdleSinceMs: Int64;
     [Unretained] FPool: TDbPool;
     procedure StatementStarts;
@@ -167,7 +169,8 @@ type
 
   { Server connections kept open between one use and the next: opening one costs milliseconds
     and, on PostgreSQL, a new process on the server. They are kept by name (TDbConnection.Name).
-    SQLite ones are not kept: Give closes them. It can be used from several threads. }
+    SQLite ones are not kept, Give closes them, unless KeepSqlite says so. It can be used from
+    several threads. }
   TDbPool = class
   private
     FIdle: TList<TDbConnection>;
@@ -176,6 +179,16 @@ type
     { How many idle connections to keep for each name (0 = no reuse). }
     MaxIdle: Int;
     IdleMaxMs, IdleProbeMs: Int;
+    { True = SQLite connections are kept as well (false by default): opening a file is cheap, but
+      what a connection holds, its page cache and whatever is kept with it, is then not rebuilt at
+      every use. An idle connection keeps the file open: a file put in its place while the program
+      runs is not seen until the connection expires. A base in memory is never kept. The session
+      state a use leaves behind (PRAGMA, temporary tables) is found by the next one, as on a server. }
+    KeepSqlite: Boolean;
+    { How many idle SQLite connections to keep for each name; 0 (default) = MaxIdle. An idle SQLite
+      connection costs the server nothing, and one that is opened and closed over and over beside
+      the kept ones makes the memory of the process grow: as many as the threads that use the base. }
+    MaxIdleSqlite: Int;
     constructor Create;
     { A ready connection with this name, or nil if there is none: then a new one is opened. }
     function Take(const ConnectionName: string): TDbConnection;
@@ -264,6 +277,8 @@ begin
   FUnproven := False;
   FClosed := False;
   FIdleSinceMs := 0;
+  FInMemory := (Target.Kind = dkSqlite) and ((Target.Database = '') or (Pos(':memory:', Target.Database) >= 0)
+    or (Pos('mode=memory', Target.Database) >= 0));
   DeadlinePerStatement := True;
   try
     if Target.Kind = dkPostgres then
@@ -829,6 +844,8 @@ begin
   MaxIdle := 8;
   IdleMaxMs := DbDefaultIdleMaxMs;
   IdleProbeMs := DbDefaultIdleProbeMs;
+  KeepSqlite := False;
+  MaxIdleSqlite := 0;
 end;
 
 function TDbPool.Take(const ConnectionName: string): TDbConnection;
@@ -871,6 +888,13 @@ begin
     else
     begin
       Alive := True;
+      { a SQLite timeout counted from opening would have passed long ago: it starts again here,
+        from this use (and before the probe, which it would interrupt) }
+      if not Candidate.DeadlinePerStatement then
+        Candidate.RestartDeadline();
+      { and the rows changed by whoever had it before are not this user's }
+      if Candidate.FSqlite <> nil then
+        Candidate.FSqlite.ForgetChanges();
       if Tick - Candidate.FIdleSinceMs > IdleProbeMs then
         try
           Candidate.FLink.Exec('select 1');
@@ -923,7 +947,8 @@ var
 begin
   if Connection.FClosed then
     Exit;
-  Keep := (Connection.FKind <> dkSqlite) and (not Connection.FFailed) and (MaxIdle > 0);
+  Keep := ((Connection.FKind <> dkSqlite) or (KeepSqlite and not Connection.FInMemory))
+    and (not Connection.FFailed) and (MaxIdle > 0);
   if Keep and Connection.FInTransaction then
   begin
     { a transaction that is open and not committed is rolled back }
@@ -946,7 +971,10 @@ begin
       for Index := 0 to FIdle.Count - 1 do
         if FIdle[Index].FName = Connection.FName then
           Same := Same + 1;
-      Keep := Same < MaxIdle;
+      if (Connection.FKind = dkSqlite) and (MaxIdleSqlite > 0) then
+        Keep := Same < MaxIdleSqlite
+      else
+        Keep := Same < MaxIdle;
       if Keep then
         FIdle.Add(Connection);
     finally
