@@ -67,12 +67,18 @@ type
     FColumnTypes: TList<String>;
     FColumnReal: TList<Boolean>;
     FExecuted, FHasRow: Boolean;
+    { the handle was prepared by an earlier use of this statement (Reset) }
+    FKeptHandle: Boolean;
+    { how many columns its result had then }
+    FKeptColumns: Int;
+    procedure FreeResult;
     procedure Run;
     procedure DescribeResult;
     function Problem: string;
   public
     constructor Create(Connection: TMyConnection; const Sql: string);
     procedure Finalize; override;
+    function Reset: Boolean; override;
     function ParamIndex(const Name: string): Int; override;
     procedure BindText(Index: Int; const Value: string); override;
     procedure BindInteger(Index: Int; Value: Int64); override;
@@ -176,6 +182,10 @@ const
   MinimumBuffer = 64;
   CodeMarker = MysqlCodeMarker;
   KindNull = 0;
+  { ER_NEED_REPREPARE }
+  NeedsReprepare = 1615;
+  { CR_NEW_STMT_METADATA }
+  NewResultColumns = 2057;
   KindText = 1;
   KindInteger = 2;
   KindFloat = 3;
@@ -599,6 +609,8 @@ begin
   FLengths := nil;
   FExecuted := False;
   FHasRow := False;
+  FKeptHandle := False;
+  FKeptColumns := 0;
 end;
 
 function TMyStatement.Problem: string;
@@ -607,8 +619,6 @@ begin
 end;
 
 procedure TMyStatement.Finalize;
-var
-  Index: Int;
 begin
   if FMeta <> nil then
     mysql_free_result(FMeta);
@@ -619,6 +629,43 @@ begin
     mysql_stmt_close(FHandle);
   end;
   FHandle := nil;
+  FreeResult();
+end;
+
+{ The statement stays prepared on the server; the rows, their slots and the values bound go. It was
+  never executed (no handle), or the connection is gone: there is nothing to keep. The server counts
+  the prepared statements of all its connections together (max_prepared_stmt_count, 16382 by
+  default): whoever keeps them must keep few. }
+function TMyStatement.Reset: Boolean;
+var
+  Index: Int;
+begin
+  if (FHandle = nil) or (FConnection.FHandle = nil) then
+    Exit(False);
+  if FMeta <> nil then
+    mysql_free_result(FMeta);
+  FMeta := nil;
+  mysql_stmt_free_result(FHandle);
+  FreeResult();
+  FColumnNames.Clear();
+  FColumnTypes.Clear();
+  FColumnReal.Clear();
+  FKeptColumns := FColumns;
+  FColumns := 0;
+  for Index := 0 to FKinds.Count - 1 do
+  begin
+    FKinds.SetItem(Index, KindNull);
+    FTexts.SetItem(Index, '');
+  end;
+  FExecuted := False;
+  FKeptHandle := True;
+  Result := True;
+end;
+
+procedure TMyStatement.FreeResult;
+var
+  Index: Int;
+begin
   for Index := 0 to FBuffers.Count - 1 do
     c_free(FBuffers[Index]);
   FBuffers.Clear();
@@ -690,17 +737,21 @@ begin
   FExecuted := True;
   if FConnection.FHandle = nil then
     raise EMysql.Create('connection closed');
-  FHandle := mysql_stmt_init(FConnection.FHandle);
   if FHandle = nil then
-    raise EMysql.Create(FConnection.Problem());
-  Command := ToC(FSql);
-  Failed := mysql_stmt_prepare(FHandle, Command, UInt64(Length(FSql))) <> 0;
-  c_free(Command);
-  if Failed then
   begin
-    Failure := Problem();
-    Finalize();
-    raise EMysql.Create(Failure);
+    FKeptHandle := False;
+    FHandle := mysql_stmt_init(FConnection.FHandle);
+    if FHandle = nil then
+      raise EMysql.Create(FConnection.Problem());
+    Command := ToC(FSql);
+    Failed := mysql_stmt_prepare(FHandle, Command, UInt64(Length(FSql))) <> 0;
+    c_free(Command);
+    if Failed then
+    begin
+      Failure := Problem();
+      Finalize();
+      raise EMysql.Create(Failure);
+    end;
   end;
   { the values: one MYSQL_BIND for each «?», with its type; text is sent with its length,
     so it can contain any byte }
@@ -759,6 +810,17 @@ begin
     c_free(ParamBuffers[Index]);
   if Params <> nil then
     c_free(Params);
+  { a statement kept from an earlier use, and the tables changed since: the server wants it
+    prepared again (error 1615, nothing was executed), or the library finds a result with other
+    columns than the ones it knew (error 2057: only a statement that reads rows). Once, from the start. }
+  if Failed and FKeptHandle and ((mysql_stmt_errno(FHandle) = NeedsReprepare)
+    or (mysql_stmt_errno(FHandle) = NewResultColumns)) then
+  begin
+    mysql_stmt_close(FHandle);
+    FHandle := nil;
+    Run();
+    Exit;
+  end;
   if Failed then
   begin
     Failure := Problem();
@@ -766,6 +828,16 @@ begin
     raise EMysql.Create(Failure);
   end;
   FColumns := Int(mysql_stmt_field_count(FHandle));
+  { kept from an earlier use, and the result has now other columns (the table changed): the library
+    refuses the old slots (error 2057). It reads rows, so it can be run again: prepared anew. }
+  if FKeptHandle and (FColumns <> FKeptColumns) then
+  begin
+    mysql_stmt_free_result(FHandle);
+    mysql_stmt_close(FHandle);
+    FHandle := nil;
+    Run();
+    Exit;
+  end;
   if FColumns = 0 then
   begin
     FConnection.FChanges := Int(mysql_stmt_affected_rows(FHandle));

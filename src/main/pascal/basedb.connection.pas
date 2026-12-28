@@ -72,7 +72,9 @@ type
       again at the next Prepare of the same text instead of preparing it anew (0, the default: none).
       Beyond that the least recently used is let go. A statement that failed is not kept; all are
       let go when the connection closes or is marked as failed. Only for the engines that can bring
-      a statement back to its start (SQLite): on the others nothing is kept. Two statements open at
+      a statement back to its start (SQLite, MySQL and MariaDB; not PostgreSQL, where a statement is
+      sent whole at every execution): on the others nothing is kept. On MySQL the server counts the
+      prepared statements of all its connections together (max_prepared_stmt_count). Two statements open at
       once with the same text are two statements. }
     StatementCache: Int;
     { How many statements are kept now. }

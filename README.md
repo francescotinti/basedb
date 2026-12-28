@@ -58,7 +58,7 @@ gives the same value as a real number of days.
   be read (`Problem`, `Detail`); `EDbLibrary` is a client library that is missing or too old.
 - **Statements kept prepared**: `TDbConnection.StatementCache` (0 by default: none) says how many closed
   statements a connection keeps, by their text, to hand them out again instead of preparing them anew;
-  SQLite only, for now.
+  SQLite, MySQL and MariaDB (on PostgreSQL there is nothing to keep).
 - **Pooled connections**: `TDbPool.Take` and `Give`, by name; SQLite connections are not kept,
   unless `KeepSqlite` is set (an idle connection keeps the file open; a base in memory is never kept;
   `MaxIdleSqlite` is their own limit).
