@@ -169,6 +169,30 @@ begin
   Connection.Exec('delete from basedb_test');
   Connection.Rollback();
   AssertEquals(Variable, 2, CountRows(Connection));
+  { a transaction that only reads: the engine refuses the write (on a connection of its own:
+    a refused statement marks the connection as failed) }
+  Second := OpenServer(Address);
+  Second.BeginReadOnly();
+  AssertTrue(Variable, Second.ReadOnly);
+  AssertEquals(Variable, 2, CountRows(Second));
+  Message := '';
+  try
+    Second.Exec('delete from basedb_test');
+  except
+    on E: EDbError do
+      Message := 'refused';
+  end;
+  AssertEquals(Variable, 'refused', Message);
+  Second.Rollback();
+  AssertTrue(Variable, not Second.ReadOnly);
+  AssertEquals(Variable, 2, CountRows(Second));
+  { the next transaction on the same connection writes }
+  Second.BeginTransaction();
+  Second.Exec('update basedb_test set quantity = quantity');
+  Second.Rollback();
+  Second.BeginReadOnly();
+  Second.Commit();
+  Second.Close();
   { a healthy connection is pooled and taken back, the same one }
   Pool := TDbPool.Create();
   AssertTrue(Variable, Pool.Take('server') = nil);

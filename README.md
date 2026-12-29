@@ -53,6 +53,8 @@ gives the same value as a real number of days.
   `BindNull`), never inside the SQL text.
 - **Rows**: `while Statement.Next() do`; columns by position (from 0) or by name.
 - **Transactions**: `BeginTransaction`, `Commit`, `Rollback`; `Close` rolls back one left open.
+  `BeginReadOnly` opens one that only reads: until its end the engine refuses every write (a
+  `READ ONLY` transaction on PostgreSQL, MySQL and MariaDB; `PRAGMA query_only` on SQLite).
 - **Errors**: `EDbError` comes from the database and carries `SqlState` (PostgreSQL) and `NativeCode`
   (MySQL, MariaDB); `EDbUsage` comes from misuse of the classes; `EDbAddress` is an address that cannot
   be read (`Problem`, `Detail`); `EDbLibrary` is a client library that is missing or too old.

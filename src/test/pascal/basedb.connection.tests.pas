@@ -28,6 +28,7 @@ type
     procedure SqlErrors;
     procedure UsageErrors;
     procedure Transactions;
+    procedure ReadOnlyTransactions;
     procedure OpenTransactionIsUndoneByClose;
     procedure TwoConnectionsOneFile;
     procedure LongStatementIsInterrupted;
@@ -405,6 +406,50 @@ begin
       Message := E.Message;
   end;
   AssertEquals('a transaction is already open on test', Message);
+  FConnection.Rollback();
+end;
+
+procedure TConnectionTests.ReadOnlyTransactions;
+var
+  Message: string;
+begin
+  Fill();
+  FConnection.BeginReadOnly();
+  AssertTrue(FConnection.InTransaction);
+  AssertTrue(FConnection.ReadOnly);
+  AssertEquals(2, CountRows(FConnection, 't'));
+  Message := '';
+  try
+    FConnection.Exec('delete from t');
+  except
+    on E: EDbError do
+      Message := 'refused';
+  end;
+  AssertEquals('refused', Message);
+  FConnection.Rollback();
+  AssertTrue(not FConnection.InTransaction);
+  AssertTrue(not FConnection.ReadOnly);
+  AssertEquals(2, CountRows(FConnection, 't'));
+  { after the end the same connection writes again, whichever way it ended }
+  FConnection.Exec('delete from t where id = 2');
+  AssertEquals(1, CountRows(FConnection, 't'));
+  FConnection.BeginReadOnly();
+  AssertEquals(1, CountRows(FConnection, 't'));
+  FConnection.Commit();
+  AssertTrue(not FConnection.ReadOnly);
+  FConnection.Exec('delete from t');
+  AssertEquals(0, CountRows(FConnection, 't'));
+  { only one transaction at a time, read-only or not }
+  FConnection.BeginTransaction();
+  Message := '';
+  try
+    FConnection.BeginReadOnly();
+  except
+    on E: EDbUsage do
+      Message := E.Message;
+  end;
+  AssertEquals('a transaction is already open on test', Message);
+  AssertTrue(not FConnection.ReadOnly);
   FConnection.Rollback();
 end;
 
