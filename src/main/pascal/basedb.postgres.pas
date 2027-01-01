@@ -49,6 +49,8 @@ type
     { the statement with $1, $2… in place of the :name parameters }
     FSql: string;
     FNames: TList<String>;
+    { the number of each name, from 1: a statement can have thousands, and each is looked up }
+    FIndexes: TDictionary<string, Int>;
     FValues: TList<String>;
     FNulls: TList<Boolean>;
     FTypes: TList<Int>;
@@ -259,10 +261,11 @@ begin
     or (Code = 95);
 end;
 
-function PgNumbered(const Sql: string; Names: TList<String>): string;
+{ PgNumbered, for who keeps the numbers too: Indexes has, and gets, the number of each name of Names. }
+function NumberedSql(const Sql: string; Names: TList<String>; Indexes: TDictionary<string, Int>): string;
 var
   Builder: TStringBuilder;
-  Position, Start, Index, Number: Int;
+  Position, Start, Number: Int;
   Name: string;
 begin
   Builder := TStringBuilder.Create();
@@ -279,14 +282,11 @@ begin
       while (Position < Length(Sql)) and IsNameByte(Sql[Position]) do
         Position := Position + 1;
       Name := LowerCase(Copy(Sql, Start, Position - Start));
-      Number := 0;
-      for Index := 0 to Names.Count - 1 do
-        if Names[Index] = Name then
-          Number := Index + 1;
-      if Number = 0 then
+      if not Indexes.TryGetValue(Name, Number) then
       begin
         Names.Add(Name);
         Number := Names.Count;
+        Indexes.Add(Name, Number);
       end;
       Builder.Append('$' + IntToStr(Number));
       Start := Position;
@@ -296,6 +296,17 @@ begin
   end;
   Builder.Append(Copy(Sql, Start, Length(Sql) - Start));
   Result := Builder.ToString();
+end;
+
+function PgNumbered(const Sql: string; Names: TList<String>): string;
+var
+  Indexes: TDictionary<string, Int>;
+  Index: Int;
+begin
+  Indexes := TDictionary<string, Int>.Create();
+  for Index := 0 to Names.Count - 1 do
+    Indexes.Add(Names[Index], Index + 1);
+  Result := NumberedSql(Sql, Names, Indexes);
 end;
 
 function PgSqlState(const Message: string): string;
@@ -478,7 +489,8 @@ begin
   FValues := TList<String>.Create();
   FNulls := TList<Boolean>.Create();
   FTypes := TList<Int>.Create();
-  FSql := PgNumbered(Sql, FNames);
+  FIndexes := TDictionary<string, Int>.Create();
+  FSql := NumberedSql(Sql, FNames, FIndexes);
   for Index := 0 to FNames.Count - 1 do
   begin
     FValues.Add('');
@@ -561,15 +573,12 @@ begin
 end;
 
 function TPgStatement.ParamIndex(const Name: string): Int;
-var
-  Index: Int;
-  Wanted: string;
 begin
-  Result := 0;
-  Wanted := LowerCase(Name);
-  for Index := 0 to FNames.Count - 1 do
-    if FNames[Index] = Wanted then
-      Result := Index + 1;
+  { most callers write the name in lower case already: no copy for them }
+  if FIndexes.TryGetValue(Name, Result) then
+    Exit;
+  if not FIndexes.TryGetValue(LowerCase(Name), Result) then
+    Result := 0;
 end;
 
 procedure TPgStatement.BindText(Index: Int; const Value: string);

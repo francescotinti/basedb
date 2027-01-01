@@ -11,7 +11,7 @@ unit basedb.sqlite;
 interface
 
 uses
-  SysUtils, StrUtils, DateUtils, Net.Sockets, basedb.driver;
+  SysUtils, StrUtils, DateUtils, Generics.Collections, Net.Sockets, basedb.driver;
 
 const
   { the types SQLite stores a value as }
@@ -56,7 +56,10 @@ type
   private
     FConnection: TSqliteConnection;
     FHandle: Pointer;
+    { the position of each :name parameter, by its name in lower case; nil until one is looked up }
+    FIndexes: TDictionary<string, Int>;
     procedure Check(Code: Int32);
+    procedure ReadParamNames;
   public
     { Prepares the first statement of the text; an SQL error is an ESqlite. }
     constructor Create(Connection: TSqliteConnection; const Sql: string);
@@ -286,6 +289,7 @@ begin
   inherited Create();
   FConnection := Connection;
   FHandle := nil;
+  FIndexes := nil;
   if Connection.Handle = nil then
     raise ESqlite.Create('connection closed');
   if Sql = '' then
@@ -308,6 +312,7 @@ begin
   { if the connection is already closed, SQLite kept the statement alive (close_v2): it is freed here }
   sqlite3_finalize(FHandle);
   FHandle := nil;
+  FIndexes := nil;
 end;
 
 { sqlite3_reset gives again the error of the last step, if it failed: such a statement is not kept. }
@@ -326,16 +331,36 @@ begin
     raise ESqlite.Create(FConnection.ErrorText());
 end;
 
-function TSqliteStatement.ParamIndex(const Name: string): Int;
+{ SQLite finds the name of a position by walking its list of names from the first: asking for the names
+  at every look-up would cost the cube of their number. They are asked for once, each one time. }
+procedure TSqliteStatement.ReadParamNames;
 var
   Index: Int;
-  Wanted: string;
+  Name: string;
 begin
-  Result := 0;
-  Wanted := ':' + LowerCase(Name);
+  FIndexes := TDictionary<string, Int>.Create();
   for Index := 1 to sqlite3_bind_parameter_count(FHandle) do
-    if LowerCase(FromC(sqlite3_bind_parameter_name(FHandle, Int32(Index)))) = Wanted then
-      Exit(Index);
+  begin
+    { '' for a parameter without a name; @name and $name are not ours }
+    Name := FromC(sqlite3_bind_parameter_name(FHandle, Int32(Index)));
+    if (Name = '') or (Name[0] <> 58) then
+      Continue;
+    Name := LowerCase(Copy(Name, 1, Length(Name) - 1));
+    { :Name and :name are two parameters for SQLite: the first one answers }
+    if not FIndexes.ContainsKey(Name) then
+      FIndexes.Add(Name, Index);
+  end;
+end;
+
+function TSqliteStatement.ParamIndex(const Name: string): Int;
+begin
+  if FIndexes = nil then
+    ReadParamNames();
+  { most callers write the name in lower case already: no copy for them }
+  if FIndexes.TryGetValue(Name, Result) then
+    Exit;
+  if not FIndexes.TryGetValue(LowerCase(Name), Result) then
+    Result := 0;
 end;
 
 procedure TSqliteStatement.BindText(Index: Int; const Value: string);

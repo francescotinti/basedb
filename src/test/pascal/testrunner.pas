@@ -5,6 +5,7 @@ uses
   blaise.testing.runner.text,
   basedb.values.tests,
   basedb.target.tests,
+  basedb.params.tests,
   basedb.connection.tests,
   basedb.servers.tests;
 

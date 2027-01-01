@@ -52,6 +52,8 @@ type
     { the statement with «?» in place of the :name parameters }
     FSql: string;
     FNames: TList<String>;
+    { the number of each name, from 1: a statement can have thousands, and each is looked up }
+    FIndexes: TDictionary<string, Int>;
     { for each «?», in order, the number of its name }
     FOrder: TList<Int>;
     FKinds: TList<Int>;
@@ -373,10 +375,11 @@ begin
     or (Code = 95);
 end;
 
-function MysqlMarked(const Sql: string; Names: TList<String>; Order: TList<Int>): string;
+{ MysqlMarked, for who keeps the numbers too: Indexes has, and gets, the number (from 1) of each name of Names. }
+function MarkedSql(const Sql: string; Names: TList<String>; Order: TList<Int>; Indexes: TDictionary<string, Int>): string;
 var
   Builder: TStringBuilder;
-  Position, Start, Index, Number: Int;
+  Position, Start, Number: Int;
   Name: string;
 begin
   Builder := TStringBuilder.Create();
@@ -393,16 +396,13 @@ begin
       while (Position < Length(Sql)) and IsNameByte(Sql[Position]) do
         Position := Position + 1;
       Name := LowerCase(Copy(Sql, Start, Position - Start));
-      Number := -1;
-      for Index := 0 to Names.Count - 1 do
-        if Names[Index] = Name then
-          Number := Index;
-      if Number < 0 then
+      if not Indexes.TryGetValue(Name, Number) then
       begin
         Names.Add(Name);
-        Number := Names.Count - 1;
+        Number := Names.Count;
+        Indexes.Add(Name, Number);
       end;
-      Order.Add(Number);
+      Order.Add(Number - 1);
       Builder.Append('?');
       Start := Position;
     end
@@ -411,6 +411,17 @@ begin
   end;
   Builder.Append(Copy(Sql, Start, Length(Sql) - Start));
   Result := Builder.ToString();
+end;
+
+function MysqlMarked(const Sql: string; Names: TList<String>; Order: TList<Int>): string;
+var
+  Indexes: TDictionary<string, Int>;
+  Index: Int;
+begin
+  Indexes := TDictionary<string, Int>.Create();
+  for Index := 0 to Names.Count - 1 do
+    Indexes.Add(Names[Index], Index + 1);
+  Result := MarkedSql(Sql, Names, Order, Indexes);
 end;
 
 function MysqlErrorCode(const Message: string): Int;
@@ -593,7 +604,8 @@ begin
   FColumnNames := TList<String>.Create();
   FColumnTypes := TList<String>.Create();
   FColumnReal := TList<Boolean>.Create();
-  FSql := MysqlMarked(Sql, FNames, FOrder);
+  FIndexes := TDictionary<string, Int>.Create();
+  FSql := MarkedSql(Sql, FNames, FOrder, FIndexes);
   for Index := 0 to FNames.Count - 1 do
   begin
     FKinds.Add(KindNull);
@@ -682,15 +694,12 @@ begin
 end;
 
 function TMyStatement.ParamIndex(const Name: string): Int;
-var
-  Index: Int;
-  Wanted: string;
 begin
-  Result := 0;
-  Wanted := LowerCase(Name);
-  for Index := 0 to FNames.Count - 1 do
-    if FNames[Index] = Wanted then
-      Result := Index + 1;
+  { most callers write the name in lower case already: no copy for them }
+  if FIndexes.TryGetValue(Name, Result) then
+    Exit;
+  if not FIndexes.TryGetValue(LowerCase(Name), Result) then
+    Result := 0;
 end;
 
 procedure TMyStatement.BindText(Index: Int; const Value: string);
